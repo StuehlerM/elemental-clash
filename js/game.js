@@ -25,7 +25,8 @@
       this.p1Nova = false; // Secret Easter Egg (type B-L-I-T-Z or N-O-V-A on Title/Select!)
       this.p2Nova = false;
       this.secretBuffer = "";
-      this.arenaIdx = 0;
+      this.arenaIdx = -1; // -1 = Random (default); 0..N-1 = specific arena
+      this.activeArenaIdx = this._pickRandomArenaIdx();
       this.courseIdx = 0;
       this.aiLevelIdx = 0; // Easy default
       this.sandboxUseAI = false;
@@ -38,7 +39,7 @@
       this.courseRecords = this._loadCourseRecords();
 
       // Match runtime
-      this.arenaWorld = new EB.PhysicsWorld(EB.ARENAS[this.arenaIdx]);
+      this.arenaWorld = new EB.PhysicsWorld(this._getActiveArena());
       this.world = this.arenaWorld;
       this.fighters = [];
       this.ai = new EB.AIController(EB.AI_LEVELS[this.aiLevelIdx]);
@@ -514,6 +515,20 @@
       this.el.btnTitleSound.innerHTML = pillHtml;
     }
 
+    _pickRandomArenaIdx(avoidIdx = null) {
+      const len = EB.ARENAS.length;
+      if (len <= 1) return 0;
+      let idx = Math.floor(Math.random() * len);
+      if (avoidIdx !== null && idx === avoidIdx) {
+        idx = (idx + 1 + Math.floor(Math.random() * (len - 1))) % len;
+      }
+      return idx;
+    }
+
+    _getActiveArena() {
+      return EB.ARENAS[this.activeArenaIdx] || EB.ARENAS[0];
+    }
+
     _cycleArena(dir = 1) {
       if (this.mode === "adventure") {
         const len = EB.COURSES.length;
@@ -522,8 +537,11 @@
         this._renderSelectUI();
         return;
       }
-      const len = EB.ARENAS.length;
-      this.arenaIdx = (this.arenaIdx + dir + len) % len;
+      const total = EB.ARENAS.length + 1; // slot 0 = Random (-1), slots 1..N = specific arenas
+      const nextSlot = (this.arenaIdx + 1 + dir + total) % total;
+      this.arenaIdx = nextSlot - 1;
+      this.activeArenaIdx =
+        this.arenaIdx === -1 ? this._pickRandomArenaIdx(this.activeArenaIdx) : this.arenaIdx;
       EB.audio.uiMove();
       this._setupAttractBackground();
       this._renderSelectUI();
@@ -872,6 +890,10 @@
         const course = EB.COURSES[this.courseIdx];
         this.el.optArenaText.textContent = `${course.name} (${this.courseIdx + 1}/${EB.COURSES.length})`;
         this.el.arenaSwatch.style.background = `linear-gradient(135deg, ${course.skyTop}, ${course.groundTop})`;
+      } else if (this.arenaIdx === -1) {
+        this.el.optArenaText.textContent = "Random";
+        this.el.arenaSwatch.style.background =
+          "conic-gradient(#42a5f5, #ff7043, #66bb6a, #ffd54f, #ab47bc, #42a5f5)";
       } else {
         const arena = EB.ARENAS[this.arenaIdx];
         this.el.optArenaText.textContent = arena.name;
@@ -964,7 +986,7 @@
     }
 
     _setupAttractBackground() {
-      const arena = EB.ARENAS[this.arenaIdx];
+      const arena = this._getActiveArena();
       this.arenaWorld.reset(arena);
       this.world = this.arenaWorld;
       this.fighters = [
@@ -978,7 +1000,9 @@
         this._startPlatformerCourse();
         return;
       }
-      const arena = EB.ARENAS[this.arenaIdx];
+      this.activeArenaIdx =
+        this.arenaIdx === -1 ? this._pickRandomArenaIdx(this.activeArenaIdx) : this.arenaIdx;
+      const arena = this._getActiveArena();
       this.arenaWorld.reset(arena);
       this.arenaWorld.resetStats();
       this.world = this.arenaWorld;
@@ -1074,7 +1098,7 @@
     }
 
     _startRound() {
-      const arena = EB.ARENAS[this.arenaIdx];
+      const arena = this._getActiveArena();
       this.world.reset(arena);
       this.fighters[0].resetForRound(arena.spawnP1);
       this.fighters[1].resetForRound(arena.spawnP2);
@@ -1088,11 +1112,16 @@
       if (this.mode === "sandbox") {
         this.roundPhase = "fight";
         this.phaseTimer = 0;
-        this._showBanner("SANDBOX!", "Play freely and discover elemental reactions!", 1.35);
+        const sub =
+          this.arenaIdx === -1
+            ? `${arena.name} · Play freely and discover elemental reactions!`
+            : "Play freely and discover elemental reactions!";
+        this._showBanner("SANDBOX!", sub, 1.35);
       } else {
         this.roundPhase = "intro";
         this.phaseTimer = 1.15;
-        this._showBanner(`ROUND ${this.roundNum}`, "GET READY!", 1.15);
+        const sub = this.arenaIdx === -1 && this.roundNum === 1 ? `${arena.name} · GET READY!` : "GET READY!";
+        this._showBanner(`ROUND ${this.roundNum}`, sub, 1.15);
       }
       EB.audio.roundStart();
     }
@@ -1117,7 +1146,7 @@
       if (this.mode === "adventure" && this.world && this.world.course) {
         this.el.pauseSub.textContent = `${this.world.course.name} — Take a breather!`;
       } else {
-        this.el.pauseSub.textContent = `${EB.ARENAS[this.arenaIdx].name} — Take a breath, fighters!`;
+        this.el.pauseSub.textContent = `${this._getActiveArena().name} — Take a breath, fighters!`;
       }
       this._renderModalSelection(this.el.pauseButtons);
       this._goToScreen("paused");
@@ -1457,7 +1486,7 @@
       this.el.victoryIcon.innerHTML = ico(wf.config.icon);
       this.el.victoryStarsRow.classList.add("hidden");
       this.el.victoryTitle.textContent = who;
-      this.el.victorySub.textContent = `${wf.config.name} mastered ${EB.ARENAS[this.arenaIdx].name} (${this.wins[0]} – ${this.wins[1]})`;
+      this.el.victorySub.textContent = `${wf.config.name} mastered ${this._getActiveArena().name} (${this.wins[0]} – ${this.wins[1]})`;
 
       const s = this.world.stats;
       const chips = [];
