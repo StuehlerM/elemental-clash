@@ -624,6 +624,87 @@
       return true;
     }
 
+    findKickableGroundRocks(fighter, dir, charged = false) {
+      const maxForward = charged ? 135 : 115;
+      const maxCount = charged ? 4 : 3;
+      const matches = [];
+      for (const p of this.particles) {
+        if (p.dead || p.type !== "stone") continue;
+        // Must be resting/rolling on the ground (or low bounce right at foot height)
+        const bottomY = p.y + p.radius;
+        const nearFootLevel = Math.abs(bottomY - fighter.y) <= 44;
+        if (!nearFootLevel) continue;
+        const groundedOrLow = p.onGround || (Math.abs(bottomY - fighter.y) <= 22 && Math.abs(p.vy) < 160);
+        if (!groundedOrLow) continue;
+        // Skip rocks Petra already kicked fast in the same direction
+        if (p.owner === fighter.index && p.vx * dir > 280) continue;
+        // Must be at Petra's feet or in front of her within kick reach
+        const forward = (p.x - fighter.x) * dir;
+        if (forward + p.radius < -24 || forward - p.radius > maxForward) continue;
+        matches.push({ p, dist: Math.abs(forward - 36) });
+      }
+      matches.sort((a, b) => a.dist - b.dist);
+      return matches.slice(0, maxCount).map((m) => m.p);
+    }
+
+    kickGroundRocks(rocks, dir, charged, ownerFighter, opponent, autoAim) {
+      if (!rocks || rocks.length === 0) return false;
+      ownerFighter.facing = dir;
+      ownerFighter.kickAnim = 0.25;
+      ownerFighter.kickDir = dir;
+      ownerFighter.castAnim = 0.24;
+      ownerFighter.scaleX = 1.22;
+      ownerFighter.scaleY = 0.86;
+      EB.audio.castEarth(!!charged);
+
+      const baseSpeed = charged ? 660 : 635;
+      const multi = rocks.length > 1;
+      for (let i = 0; i < rocks.length; i++) {
+        const rock = rocks[i];
+        // Lift slightly off the surface so the kicked rock launches cleanly without floor drag
+        rock.y = Math.min(rock.y, ownerFighter.y - rock.radius - 6);
+        rock.onGround = false;
+        rock.owner = ownerFighter.index;
+        rock.hitMap = {};
+        rock.deflected = false;
+        rock.age = 0;
+        rock.maxAge = Math.max(rock.maxAge, charged ? 7.5 : 6.5);
+        if (charged) {
+          rock.charged = true;
+          rock.shatterable = rock.radius >= 20;
+        }
+        const minDmg = charged ? (rock.radius >= 15 ? 18.5 : 13) : rock.radius >= 15 ? 13 : 9;
+        rock.damage = Math.max(rock.damage || 0, minDmg);
+        rock.knockback = Math.max(rock.knockback || 260, charged ? 370 : 310);
+
+        const speed = baseSpeed + (multi ? (i - (rocks.length - 1) * 0.5) * 35 : 0);
+        const arc = ownerFighter._computeBallisticVelocity(
+          rock.x,
+          rock.y,
+          opponent,
+          speed,
+          rock.gravityScale || 1.0,
+          autoAim
+        );
+        // Subtle vertical fan when kicking multiple rocks at once
+        const fanVy = multi ? (i - (rocks.length - 1) * 0.5) * -55 : 0;
+        rock.vx = arc.vx;
+        rock.vy = arc.vy + fanVy;
+        rock.angVel = dir * (10 + Math.random() * 5);
+
+        if (i === 0) {
+          this.addRing(rock.x, rock.y, charged ? 48 : 34, EB.COLORS.earthMoss, charged ? 4 : 3, 0.24);
+        }
+        this._spawnSparks(
+          rock.x - dir * rock.radius * 0.6,
+          rock.y + 4,
+          EB.COLORS.earthLight,
+          i === 0 ? (charged ? 6 : 4) : 2
+        );
+      }
+      return true;
+    }
+
     _stopSlidingPillar(pl, reason) {
       const dir = pl.slideDir || (pl.vx >= 0 ? 1 : -1);
       pl.sliding = false;

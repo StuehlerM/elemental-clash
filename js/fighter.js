@@ -604,13 +604,16 @@
           const canSuper = !useChi || this.chi >= T.CHI_CHARGE_COST;
           if (canSuper) {
             this.chargeTime += dt;
-            // While Petra charges Meteor Rock (or a super Stone Wall shove!), tremor pebbles vibrate up from the earth!
+            // While Petra charges Meteor Rock (or a super Stone Wall shove / ground-rock kick!), tremor pebbles vibrate up from the earth!
             if (this.config.id === "earth" && Math.random() < dt * 16) {
               const chargeDir = options.autoAim && opponent ? (opponent.x >= this.x ? 1 : -1) : this.facing;
               const pushTarget = world.findPushablePillar(this, chargeDir);
+              const kickTargets = pushTarget ? [] : world.findKickableGroundRocks(this, chargeDir, true);
               const gSpot = pushTarget
                 ? { x: pushTarget.x, y: pushTarget.groundY }
-                : this._findEarthDrawSpot(this.facing, world);
+                : kickTargets.length > 0
+                  ? { x: kickTargets[0].x, y: kickTargets[0].y + kickTargets[0].radius }
+                  : this._findEarthDrawSpot(this.facing, world);
               world.spawnParticle({
                 type: "spark",
                 x: gSpot.x + (Math.random() - 0.5) * 34,
@@ -1078,6 +1081,14 @@
         if (pushPillar) {
           this.facing = dir;
           world.pushPillar(pushPillar, dir, charged, this);
+          return;
+        }
+
+        // If there are rocks on the ground near Petra, kick them instead of raising a new one!
+        const groundRocks = world.findKickableGroundRocks(this, dir, charged);
+        if (groundRocks.length > 0) {
+          this.facing = dir;
+          world.kickGroundRocks(groundRocks, dir, charged, this, opponent, autoAim);
           return;
         }
 
