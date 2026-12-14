@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#fdf9f0"/>
+      <stop offset="100%" stop-color="#efe3ca"/>
+    </radialGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="url(#bg)" stroke="#272c36" stroke-width="4"/>
+  <!-- Water (Top) -->
+  <circle cx="32" cy="17" r="8.5" fill="#2a9ce6" stroke="#272c36" stroke-width="2.6"/>
+  <!-- Fire (Right) -->
+  <circle cx="47" cy="32" r="8.5" fill="#f25a29" stroke="#272c36" stroke-width="2.6"/>
+  <!-- Earth (Bottom) -->
+  <circle cx="32" cy="47" r="8.5" fill="#5b8e57" stroke="#272c36" stroke-width="2.6"/>
+  <!-- Air (Left) -->
+  <circle cx="17" cy="32" r="8.5" fill="#3aa896" stroke="#272c36" stroke-width="2.6"/>
+  <!-- Center Golden Spark -->
+  <path d="M32 24.5 L35.2 28.8 L39.5 32 L35.2 35.2 L32 39.5 L28.8 35.2 L24.5 32 L28.8 28.8 Z" fill="#ffd862" stroke="#272c36" stroke-width="2.2" stroke-linejoin="round"/>
+</svg>

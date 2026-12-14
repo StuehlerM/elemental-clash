@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Elemental Clash — A 2D elemental physics brawler and obstacle run for 1P vs AI or 2P shared keyboard. Mix Water, Fire, Earth, Air, and martial arts in real time!" />
+  <meta property="og:title" content="Elemental Clash — Elemental Physics Brawler" />
+  <meta property="og:description" content="Mix Water, Fire, Earth, Air, and martial arts in a 2D physics brawler &amp; obstacle run — playable right in your browser!" />
+  <meta property="og:url" content="https://stuehlerm.github.io/elemental-clash/" />
+  <meta property="og:type" content="website" />
+  <title>Elemental Clash — Elemental Physics Brawler</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="stage-wrapper">
+      <canvas id="game-canvas" width="1280" height="720" aria-label="Elemental Clash Game Arena"></canvas>
+
+      <!-- Active Match HUD -->
+      <div id="hud" class="hud hidden" aria-live="polite">
+        <div class="hud-side hud-p1" id="hud-p1-side">
+          <div class="hud-avatar" id="hud-p1-avatar"></div>
+          <div class="hud-info">
+            <div class="hud-name-row">
+              <span class="hud-tag">P1</span>
+              <span class="hud-name" id="hud-p1-name">Maren</span>
+              <span class="hud-stars" id="hud-p1-stars"></span>
+              <span class="hud-hp-num" id="hud-p1-hp-num">99</span>
+            </div>
+            <div class="hp-track" id="hud-p1-hp-track">
+              <div class="hp-fill hp-p1" id="hud-p1-hp"></div>
+              <div class="hp-lag" id="hud-p1-hp-lag"></div>
+            </div>
+            <div class="chi-row" id="hud-p1-chi-row">
+              <span class="chi-label">CHI</span>
+              <div class="chi-track" id="hud-p1-chi-track">
+                <div class="chi-fill" id="hud-p1-chi"></div>
+                <div class="chi-ticks" aria-hidden="true"></div>
+              </div>
+            </div>
+            <div class="hud-subrow">
+              <span class="hud-alt-badge" id="hud-p1-alt">S: Frost Shield</span>
+              <span class="hud-charge-hint" id="hud-p1-elem"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div class="hud-round-pill" id="hud-round-label">ROUND 1</div>
+          <div class="hud-actions">
+            <button class="icon-btn" id="btn-mute" title="Toggle Sound (M)" aria-label="Toggle Sound" type="button" data-icon="sound-on"></button>
+            <button class="icon-btn" id="btn-pause" title="Pause (Esc)" aria-label="Pause" type="button" data-icon="pause"></button>
+          </div>
+        </div>
+
+        <div class="hud-side hud-p2" id="hud-p2-side">
+          <div class="hud-info hud-info-right">
+            <div class="hud-name-row hud-name-row-right">
+              <span class="hud-hp-num" id="hud-p2-hp-num">97</span>
+              <span class="hud-stars" id="hud-p2-stars"></span>
+              <span class="hud-name" id="hud-p2-name">Kenji</span>
+              <span class="hud-tag hud-tag-p2" id="hud-p2-tag">P2</span>
+            </div>
+            <div class="hp-track hp-track-right" id="hud-p2-hp-track">
+              <div class="hp-fill hp-p2" id="hud-p2-hp"></div>
+              <div class="hp-lag" id="hud-p2-hp-lag"></div>
+            </div>
+            <div class="chi-row chi-row-right" id="hud-p2-chi-row">
+              <div class="chi-track chi-track-right" id="hud-p2-chi-track">
+                <div class="chi-fill" id="hud-p2-chi"></div>
+                <div class="chi-ticks" aria-hidden="true"></div>
+              </div>
+              <span class="chi-label">CHI</span>
+            </div>
+            <div class="hud-subrow hud-subrow-right">
+              <span class="hud-charge-hint" id="hud-p2-elem"></span>
+              <span class="hud-alt-badge" id="hud-p2-alt">↓: Lightning Bolt</span>
+            </div>
+          </div>
+          <div class="hud-avatar" id="hud-p2-avatar"></div>
+        </div>
+      </div>
+
+      <!-- Platformer Course HUD -->
+      <div id="hud-platformer" class="hud-platformer hidden" aria-live="polite">
+        <div class="plat-hud-left">
+          <div class="plat-course-name" id="plat-course-name">Stepping Falls</div>
+          <div class="plat-stats-row">
+            <span class="plat-hearts" id="plat-hearts"></span>
+            <span class="plat-stat-sep" aria-hidden="true"></span>
+            <span class="plat-coins" id="plat-coins"></span>
+            <span class="plat-stat-sep" aria-hidden="true"></span>
+            <span class="plat-timer" id="plat-timer"></span>
+          </div>
+        </div>
+        <div class="plat-hud-center">
+          <div class="plat-progress-wrap">
+            <div class="plat-progress-track">
+              <div class="plat-progress-fill" id="plat-progress-fill"></div>
+              <div class="plat-progress-pip" id="plat-progress-pip"></div>
+            </div>
+            <span class="plat-flag-icon" aria-hidden="true" data-icon="flag"></span>
+          </div>
+          <div class="plat-tip" id="plat-tip">Hold W mid-air for Water Jet Flight!</div>
+        </div>
+        <div class="plat-hud-right">
+          <button class="icon-btn" id="btn-plat-mute" title="Toggle Sound (M)" aria-label="Toggle Sound" type="button" data-icon="sound-on"></button>
+          <button class="icon-btn" id="btn-plat-pause" title="Pause (Esc)" aria-label="Pause" type="button" data-icon="pause"></button>
+        </div>
+      </div>
+
+      <!-- Context-aware, sleek bottom controls ribbon (toggleable with H) -->
+      <div id="controls-bar" class="controls-bar hidden">
+        <div class="controls-group" id="controls-p1-group">
+          <strong class="ctrl-badge ctrl-p1">P1</strong>
+          <span><kbd>A</kbd><kbd>D</kbd> Move</span>
+          <span id="ctrl-p1-jump"><kbd>W</kbd> Jump</span>
+          <span id="ctrl-p1-alt"><kbd>S</kbd> Shield</span>
+          <span id="ctrl-p1-bend"><kbd>Space</kbd> Tap / Hold</span>
+        </div>
+        <div class="controls-group" id="controls-p2-group">
+          <strong class="ctrl-badge ctrl-p2">P2</strong>
+          <span><kbd>←</kbd><kbd>→</kbd> Move</span>
+          <span id="ctrl-p2-jump"><kbd>↑</kbd> Jump</span>
+          <span id="ctrl-p2-alt"><kbd>↓</kbd> Shield</span>
+          <span id="ctrl-p2-bend"><kbd>Enter</kbd> Tap / Hold</span>
+        </div>
+        <span class="ctrl-hide-hint"><kbd>H</kbd> Hide</span>
+      </div>
+
+      <!-- Center Match Banner (Round 1 / Fight / KO) -->
+      <div id="banner" class="banner hidden">
+        <div class="banner-title" id="banner-title">ROUND 1</div>
+        <div class="banner-sub" id="banner-sub">GET READY!</div>
+      </div>
+
+      <!-- Secret Easter Egg Toast -->
+      <div id="secret-toast" class="secret-toast hidden" aria-live="polite"></div>
+
+      <!-- TITLE SCREEN -->
+      <div id="screen-title" class="overlay-screen">
+        <div class="title-card dojo-panel">
+          <div class="title-topbar">
+            <button class="pill-btn" id="btn-title-guide" type="button">
+              <span class="btn-ico" data-icon="guide"></span>
+              <span>Elements &amp; Controls</span>
+              <kbd>G</kbd>
+            </button>
+            <button class="pill-btn" id="btn-title-sound" type="button">
+              <span class="btn-ico" data-icon="sound-on"></span>
+              <span>Sound</span>
+              <kbd>M</kbd>
+            </button>
+          </div>
+
+          <div class="title-hero">
+            <div class="title-emblems" aria-hidden="true">
+              <span class="orb orb-water" data-icon="water"></span>
+              <span class="orb orb-earth" data-icon="earth"></span>
+              <span class="orb orb-fire" data-icon="fire"></span>
+              <span class="orb orb-air" data-icon="air"></span>
+            </div>
+            <h1 class="game-title">Elemental Clash</h1>
+            <div class="title-flourish" aria-hidden="true">
+              <span class="flourish-line"></span>
+              <span class="flourish-gem"></span>
+              <span class="flourish-line"></span>
+            </div>
+            <p class="game-subtitle">Elemental Physics Brawler &amp; Obstacle Run · 1P or 2P Keyboard</p>
+          </div>
+
+          <div class="mode-grid" id="title-modes" role="listbox" aria-label="Game Modes">
+            <button class="mode-card mode-1v1 selected" data-mode="1v1" type="button">
+              <div class="mode-emblem" data-icon="mode-1v1"></div>
+              <div class="mode-name">1v1 Duel</div>
+              <div class="mode-desc">2 Players · Shared Keyboard</div>
+              <span class="mode-cta">Press Space</span>
+            </button>
+            <button class="mode-card mode-ai" data-mode="ai" type="button">
+              <div class="mode-emblem" data-icon="mode-ai"></div>
+              <div class="mode-name">1P vs AI</div>
+              <div class="mode-desc">Solo · Easy to Clever Bot</div>
+              <span class="mode-cta">Press Space</span>
+            </button>
+            <button class="mode-card mode-sandbox" data-mode="sandbox" type="button">
+              <div class="mode-emblem" data-icon="mode-sandbox"></div>
+              <div class="mode-name">Sandbox</div>
+              <div class="mode-desc">No KOs · Mix Elements Freely</div>
+              <span class="mode-cta">Press Space</span>
+            </button>
+            <button class="mode-card mode-adventure" data-mode="adventure" type="button">
+              <div class="mode-emblem" data-icon="mode-adventure"></div>
+              <div class="mode-name">Obstacle Run</div>
+              <div class="mode-desc">3 Courses · 1P Solo or 2P Co-op</div>
+              <span class="mode-cta">Press Space</span>
+            </button>
+          </div>
+
+          <div class="menu-hint">
+            <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> Select Mode · <kbd>Space</kbd> or <kbd>Enter</kbd> Play · <kbd>G</kbd> Reaction Guide
+          </div>
+        </div>
+      </div>
+
+      <!-- CHARACTER SELECT SCREEN -->
+      <div id="screen-select" class="overlay-screen hidden">
+        <div class="select-shell dojo-panel">
+          <div class="select-header">
+            <button class="pill-btn" id="btn-select-back" type="button">
+              <span class="btn-ico" data-icon="back"></span>
+              <span>Back</span>
+              <kbd>Esc</kbd>
+            </button>
+            <div class="select-title-wrap">
+              <h2 class="select-title" id="select-mode-title">1v1 Duel — Choose Your Fighters</h2>
+              <div class="select-sub" id="select-sub-hint">P1: A/D/W/S + Space · P2: Arrows + Enter</div>
+            </div>
+            <div class="select-header-right">
+              <button class="pill-btn" id="btn-select-guide" type="button">
+                <span class="btn-ico" data-icon="guide"></span>
+                <span>Guide</span>
+                <kbd>G</kbd>
+              </button>
+              <button class="pill-btn" id="btn-select-sound" type="button">
+                <span class="btn-ico" data-icon="sound-on"></span>
+                <span>Sound</span>
+                <kbd>M</kbd>
+              </button>
+            </div>
+          </div>
+
+          <div class="select-columns" id="select-columns">
+            <!-- Player 1 Panel -->
+            <div class="picker-panel" id="picker-p1">
+              <div class="picker-header">
+                <span class="picker-badge p1-badge">PLAYER 1</span>
+                <button class="picker-status-btn" id="p1-ready-status" type="button">Choose Fighter</button>
+              </div>
+              <div class="roster-grid" id="roster-p1"></div>
+              <div class="char-detail" id="detail-p1"></div>
+              <div class="picker-keys" id="p1-picker-keys">
+                <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Pick · <kbd>Space</kbd> Ready
+              </div>
+            </div>
+
+            <!-- Center VS / CO-OP Medallion -->
+            <div class="select-vs-badge" id="select-vs-badge" aria-hidden="true">VS</div>
+
+            <!-- Player 2 / AI Panel -->
+            <div class="picker-panel" id="picker-p2">
+              <div class="picker-header">
+                <span class="picker-badge p2-badge" id="p2-panel-badge">PLAYER 2</span>
+                <button class="picker-status-btn" id="p2-ready-status" type="button">Choose Fighter</button>
+              </div>
+              <div class="roster-grid" id="roster-p2"></div>
+              <div class="char-detail" id="detail-p2"></div>
+              <div class="picker-keys" id="p2-picker-keys">
+                <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> Pick · <kbd>Enter</kbd> Ready
+              </div>
+            </div>
+
+            <!-- Dedicated Solo Platformer Course Picker Panel -->
+            <div class="picker-panel course-panel hidden" id="course-panel">
+              <div class="picker-header">
+                <span class="picker-badge course-badge">CHOOSE COURSE</span>
+                <span class="course-hint-key">Switch with <kbd>Q</kbd></span>
+              </div>
+              <div class="course-list" id="course-list"></div>
+              <div class="course-coop-note">
+                Want to run together? Press <kbd>E</kbd> below for <strong>2P Couch Co-op</strong>!
+              </div>
+            </div>
+          </div>
+
+          <!-- Match Options Bar -->
+          <div class="select-options">
+            <div class="opt-group" id="opt-arena-wrap">
+              <span class="opt-label" id="opt-arena-label">Arena <kbd>Q</kbd></span>
+              <div class="opt-stepper">
+                <button class="step-btn" id="btn-arena-prev" type="button" aria-label="Previous Arena" data-icon="chevron-left"></button>
+                <button class="opt-pill opt-pill-arena" id="opt-arena" type="button">
+                  <span class="arena-swatch" id="arena-swatch"></span>
+                  <span id="opt-arena-text">Sky Temple</span>
+                </button>
+                <button class="step-btn" id="btn-arena-next" type="button" aria-label="Next Arena" data-icon="chevron-right"></button>
+              </div>
+            </div>
+            <div class="opt-group" id="opt-ai-wrap">
+              <span class="opt-label" id="opt-ai-label">Bot Skill <kbd>E</kbd></span>
+              <button class="opt-pill" id="opt-ai" type="button">Easy</button>
+            </div>
+            <div class="opt-group">
+              <span class="opt-label">Aim <kbd>Tab</kbd></span>
+              <button class="opt-pill" id="opt-aim" type="button">Auto-Aim</button>
+            </div>
+            <div class="opt-group">
+              <span class="opt-label">Chi <kbd>C</kbd></span>
+              <button class="opt-pill" id="opt-chi" type="button">On</button>
+            </div>
+            <button class="start-btn" id="btn-start-match" type="button">
+              <span id="btn-start-label">Start Battle!</span>
+              <kbd>Space</kbd>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ELEMENTS & CONTROLS GUIDE MODAL -->
+      <div id="screen-guide" class="overlay-screen hidden">
+        <div class="guide-card dojo-panel">
+          <div class="guide-header">
+            <div class="guide-title-group">
+              <span class="guide-emblem" data-icon="guide"></span>
+              <div>
+                <h2 class="modal-title">Guide — Elements &amp; Controls</h2>
+                <p class="guide-sub">Mix elemental powers in mid-air for real physics reactions!</p>
+              </div>
+            </div>
+            <button class="pill-btn" id="btn-guide-close" type="button">Close <kbd>Esc</kbd></button>
+          </div>
+
+          <div class="guide-grid">
+            <div class="guide-section">
+              <h3 class="guide-sec-title">Elemental Chemistry</h3>
+              <div class="rx-list">
+                <div class="rx-item">
+                  <div class="rx-eq"><span data-icon="water"></span>+<span data-icon="fire"></span>→<span data-icon="steam"></span></div>
+                  <div class="rx-info"><strong>Steam Cloud</strong><span>Water extinguishes fire into rising mist</span></div>
+                </div>
+                <div class="rx-item">
+                  <div class="rx-eq"><span data-icon="fire"></span>+<span data-icon="earth"></span>→<span data-icon="lava"></span></div>
+                  <div class="rx-info"><strong>Molten Lava</strong><span>Heavy heat turns earth boulders molten</span></div>
+                </div>
+                <div class="rx-item">
+                  <div class="rx-eq"><span data-icon="water"></span>+<span data-icon="lava"></span>→<span data-icon="stone"></span></div>
+                  <div class="rx-info"><strong>Cooled Stone</strong><span>Splash lava to harden it back to rock</span></div>
+                </div>
+                <div class="rx-item">
+                  <div class="rx-eq"><span data-icon="freeze"></span>+<span data-icon="water"></span>→<span data-icon="freeze"></span></div>
+                  <div class="rx-info"><strong>Flash Freeze</strong><span>Frost Lance &amp; Frost Shield freeze pools</span></div>
+                </div>
+                <div class="rx-item">
+                  <div class="rx-eq"><span data-icon="fire"></span>+<span data-icon="freeze"></span>→<span data-icon="melt"></span></div>
+                  <div class="rx-info"><strong>Thermal Melt</strong><span>Fire &amp; Lightning melt ice walls &amp; pools</span></div>
+                </div>
+                <div class="rx-item">
+                  <div class="rx-eq"><span data-icon="air"></span>/<span data-icon="fan"></span>→<span data-icon="deflect"></span></div>
+                  <div class="rx-info"><strong>Deflect &amp; Parry</strong><span>Wind gusts &amp; War Fans reverse shots</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="guide-section">
+              <h3 class="guide-sec-title">Keyboard Controls</h3>
+              <div class="guide-controls-cards">
+                <div class="guide-ctrl-card">
+                  <span class="picker-badge p1-badge">PLAYER 1</span>
+                  <div class="guide-key-rows">
+                    <div><kbd>A</kbd> <kbd>D</kbd> Move left / right</div>
+                    <div><kbd>W</kbd> Jump / Double-Jump</div>
+                    <div><kbd>S</kbd> Shield / Special / Meditate</div>
+                    <div><kbd>Space</kbd> Tap: Quick · Hold: Charged</div>
+                  </div>
+                </div>
+                <div class="guide-ctrl-card">
+                  <span class="picker-badge p2-badge">PLAYER 2</span>
+                  <div class="guide-key-rows">
+                    <div><kbd>←</kbd> <kbd>→</kbd> Move left / right</div>
+                    <div><kbd>↑</kbd> Jump / Double-Jump</div>
+                    <div><kbd>↓</kbd> Shield / Special / Meditate</div>
+                    <div><kbd>Enter</kbd> Tap: Quick · Hold: Charged</div>
+                  </div>
+                </div>
+              </div>
+              <div class="guide-tips-box">
+                <div class="guide-tip-line"><span data-icon="lightning"></span><span><strong>Kenji:</strong> No shield! Press Down for a blazing Lightning Bolt.</span></div>
+                <div class="guide-tip-line"><span data-icon="water-jet"></span><span><strong>Maren:</strong> Hold Jump mid-air in Obstacle Run &amp; Sandbox for Water Jet Flight!</span></div>
+                <div class="guide-tip-line"><span data-icon="trance"></span><span><strong>Zephyr:</strong> Hold Down on the ground to meditate into Sky Trance &amp; fly!</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PAUSE OVERLAY -->
+      <div id="screen-pause" class="overlay-screen hidden">
+        <div class="modal-card dojo-panel">
+          <div class="modal-crest" data-icon="pause"></div>
+          <h2 class="modal-title">Paused</h2>
+          <p class="modal-sub" id="pause-sub">Take a breath, fighters!</p>
+          <div class="modal-buttons" id="pause-buttons">
+            <button class="modal-btn selected" data-action="resume" type="button">Resume Match</button>
+            <button class="modal-btn" data-action="restart" type="button">Restart Match</button>
+            <button class="modal-btn" data-action="guide" type="button">Elements &amp; Controls</button>
+            <button class="modal-btn" data-action="select" type="button">Character Select</button>
+            <button class="modal-btn" data-action="title" type="button">Main Menu</button>
+          </div>
+          <div class="menu-hint"><kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>Space</kbd>/<kbd>Enter</kbd> · <kbd>Esc</kbd> Resume</div>
+        </div>
+      </div>
+
+      <!-- VICTORY OVERLAY -->
+      <div id="screen-victory" class="overlay-screen hidden">
+        <div class="modal-card victory-card dojo-panel">
+          <div class="victory-emblem-wrap">
+            <div class="victory-portrait-ring" id="victory-portrait-ring">
+              <canvas id="victory-portrait-canvas" width="96" height="96"></canvas>
+              <span class="victory-mini-crest" id="victory-icon"></span>
+            </div>
+            <div class="victory-stars-row hidden" id="victory-stars-row"></div>
+          </div>
+          <h2 class="modal-title" id="victory-title">Player 1 Wins!</h2>
+          <p class="modal-sub" id="victory-sub">Maren mastered the arena</p>
+          <div class="victory-stats" id="victory-stats"></div>
+          <div class="modal-buttons" id="victory-buttons">
+            <button class="modal-btn selected" data-action="rematch" id="btn-victory-primary" type="button">Play Again! <kbd>R</kbd></button>
+            <button class="modal-btn hidden" data-action="nextcourse" id="btn-victory-next" type="button">Next Course →</button>
+            <button class="modal-btn" data-action="select" type="button">Switch Fighters</button>
+            <button class="modal-btn" data-action="title" type="button">Main Menu</button>
+          </div>
+          <div class="menu-hint"><kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> · <kbd>Space</kbd>/<kbd>Enter</kbd></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zero-build modular scripts (works via double-click file:// OR http://) -->
+  <script defer src="js/constants.js"></script>
+  <script defer src="js/icons.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/physics.js"></script>
+  <script defer src="js/platformer.js"></script>
+  <script defer src="js/fighter.js"></script>
+  <script defer src="js/ai.js"></script>
+  <script defer src="js/renderer.js"></script>
+  <script defer src="js/game.js"></script>
+</body>
+</html>

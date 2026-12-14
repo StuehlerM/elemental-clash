@@ -1,0 +1,247 @@
+/* Elemental Clash — Deterministic Tunable AI Opponent */
+(function () {
+  const EB = (window.ElementalClash = window.ElementalClash || {});
+  const W = EB.WORLD;
+
+  class AIController {
+    constructor(levelConfig) {
+      this.level = levelConfig || EB.AI_LEVELS[0];
+      this.thinkTimer = 0.25;
+      this.moveIntent = 0;
+      this.shieldTimer = 0;
+      this.holdingBend = false;
+      this.chargeTarget = 0;
+      this.bendHoldTimer = 0;
+      this.attackWait = 0.6;
+      this.jumpCooldown = 0;
+      this.meditateHold = 0;
+      this.flyTargetY = 310;
+      this.lightningTap = false;
+    }
+
+    setLevel(levelConfig) {
+      this.level = levelConfig;
+    }
+
+    reset() {
+      this.thinkTimer = 0.35;
+      this.moveIntent = 0;
+      this.shieldTimer = 0;
+      this.holdingBend = false;
+      this.bendHoldTimer = 0;
+      this.attackWait = 0.65;
+      this.jumpCooldown = 0;
+      this.meditateHold = 0;
+      this.flyTargetY = 310;
+      this.lightningTap = false;
+    }
+
+    computeInput(dt, self, opponent, world, isSandbox) {
+      this.thinkTimer -= dt;
+      this.attackWait -= dt;
+      if (this.jumpCooldown > 0) this.jumpCooldown -= dt;
+      if (this.shieldTimer > 0) this.shieldTimer -= dt;
+      if (this.meditateHold > 0) this.meditateHold -= dt;
+
+      let pressUp = false;
+      this.lightningTap = false;
+      const inTrance = self.isSkyTrance && self.isSkyTrance();
+      if (inTrance) {
+        this.meditateHold = 0;
+      }
+
+      // Active bend holding (tap or charged super)
+      if (this.holdingBend) {
+        this.bendHoldTimer += dt;
+        if (this.bendHoldTimer >= this.chargeTarget) {
+          this.holdingBend = false;
+          this.bendHoldTimer = 0;
+        }
+      }
+
+      // Immediate safety reflex: jump out of lava puddles!
+      for (const pd of world.puddles) {
+        if (pd.type === "lava" && Math.abs(self.x - pd.x) < pd.w * 0.5 + 24 && Math.abs(self.y - pd.y) < 28) {
+          if (this.jumpCooldown <= 0) {
+            pressUp = true;
+            this.jumpCooldown = 0.45;
+          }
+          this.moveIntent = self.x < pd.x ? -1 : 1;
+        }
+      }
+
+      if (this.thinkTimer <= 0) {
+        this.thinkTimer = this.level.thinkInterval * (0.8 + Math.random() * 0.4);
+        const dx = opponent.x - self.x;
+        const dist = Math.abs(dx);
+        const dirToOpp = dx >= 0 ? 1 : -1;
+
+        // 1. Check incoming dangerous projectiles & enemy Water Whips!
+        let threat = null;
+        let threatDist = 9999;
+        for (const p of world.particles) {
+          if (p.dead || p.owner === self.index || p.type === "steam" || p.type === "spark") continue;
+          const px = p.x - self.x;
+          const py = p.y - (self.y - 28);
+          const d = Math.hypot(px, py);
+          const approaching = (px > 0 && p.vx < -40) || (px < 0 && p.vx > 40);
+          if (approaching && d < 230 && d < threatDist) {
+            threat = p;
+            threatDist = d;
+          }
+        }
+        for (const w of world.whips) {
+          if (w.owner === self.index) continue;
+          if (dist < w.length + 30 && dist < threatDist) {
+            threat = w;
+            threatDist = dist;
+          }
+        }
+        for (const s of world.slashes || []) {
+          if (s.owner === self.index) continue;
+          if (dist < s.reach + 36 && dist < threatDist) {
+            threat = s;
+            threatDist = dist;
+          }
+        }
+        for (const l of world.lightnings || []) {
+          if (l.owner === self.index) continue;
+          if (dist < l.length + 20 && dist < threatDist) {
+            threat = l;
+            threatDist = dist;
+          }
+        }
+        for (const pl of world.pillars) {
+          if (pl.dead || !pl.sliding || pl.pushOwner === self.index) continue;
+          const px = pl.x - self.x;
+          const py = pl.groundY - pl.h * 0.5 - (self.y - 28);
+          const d = Math.hypot(px, py);
+          const approaching = (px > 0 && pl.vx < -40) || (px < 0 && pl.vx > 40);
+          if (approaching && d < 260 && d < threatDist) {
+            threat = pl;
+            threatDist = d;
+          }
+        }
+
+        if (threat && Math.random() < this.level.dodgeChance) {
+          this.meditateHold = 0;
+          const noShield = self.config.id === "fire" || self.config.id === "bluefire";
+          if (!noShield && self.shieldEnergy > 0.45 && Math.random() < 0.62) {
+            this.shieldTimer = 0.38;
+          } else if (this.jumpCooldown <= 0) {
+            pressUp = true;
+            this.jumpCooldown = noShield ? 0.36 : 0.55;
+          }
+        } else if (
+          !threat &&
+          self.config.id === "air" &&
+          self.onGround &&
+          !inTrance &&
+          this.meditateHold <= 0 &&
+          dist > 340 &&
+          this.level.dodgeChance >= 0.45 &&
+          Math.random() < 0.08
+        ) {
+          // Playful occasional meditation into Sky Trance when safely spaced!
+          this.meditateHold = 1.5;
+        }
+
+        if (inTrance) {
+          this.flyTargetY = 230 + Math.random() * 190;
+        }
+
+        // 2. Choose comfortable spacing tailored to each fighter's combat style (nobody hugs walls)
+        const id = self.config.id;
+        const isMelee = id === "chi" || id === "fan" || id === "boomerang";
+        const pref =
+          id === "chi"
+            ? 110
+            : id === "fan"
+              ? 135
+              : id === "boomerang"
+                ? 145
+                : id === "water"
+                  ? Math.min(this.level.preferredDist, 220)
+                  : id === "dagger"
+                    ? Math.max(this.level.preferredDist, 320)
+                    : this.level.preferredDist;
+        const farBand = isMelee ? 40 : 90;
+        const closeBand = isMelee ? 60 : 105;
+        if (self.x < W.WALL_LEFT + 115) {
+          this.moveIntent = 1;
+        } else if (self.x > W.WALL_RIGHT - 115) {
+          this.moveIntent = -1;
+        } else if (dist > pref + farBand) {
+          this.moveIntent = dirToOpp;
+        } else if (dist < pref - closeBand) {
+          this.moveIntent = -dirToOpp;
+        } else if (Math.random() < 0.35) {
+          this.moveIntent = Math.random() < 0.5 ? -1 : 1;
+        } else if (Math.random() < 0.3) {
+          this.moveIntent = 0;
+        }
+
+        // Occasional playful platform hop (Nova hops a little more erratically!)
+        const hopProb = id === "bluefire" ? 0.28 : 0.16;
+        if (!pressUp && this.jumpCooldown <= 0 && Math.random() < hopProb) {
+          pressUp = true;
+          this.jumpCooldown = id === "bluefire" ? 0.65 : 0.9;
+        }
+
+        // 3. Decide to Attack (or fire Kenji/Nova's Down-button Lightning Bolt!)
+        const sandboxSlow = isSandbox ? 1.45 : 1.0;
+        const T = EB.FIGHTER_TUNING;
+        const dyAbs = Math.abs(opponent.y - self.y);
+        const isFireLightning = id === "fire" || id === "bluefire";
+        const lightChi = id === "bluefire" ? T.NOVA_LIGHTNING_CHI_COST : T.LIGHTNING_CHI_COST;
+        const lightProb = id === "bluefire" ? 0.62 : 0.48;
+        if (
+          isFireLightning &&
+          !this.holdingBend &&
+          this.attackWait <= 0 &&
+          (self.lightningCooldown || 0) <= 0 &&
+          self.chi >= lightChi &&
+          dist < 495 &&
+          dyAbs < 195 &&
+          Math.random() < lightProb
+        ) {
+          this.lightningTap = true;
+          this.attackWait = (id === "bluefire" ? 0.38 : 0.5) * this.level.attackCooldownMult * sandboxSlow;
+        } else if (!this.holdingBend && this.attackWait <= 0 && self.bendCooldown <= 0 && self.chi >= T.CHI_TAP_COST) {
+          const boomFree = id === "boomerang" && !(world.hasActiveBoomerang && world.hasActiveBoomerang(self.index));
+          const chargeProb = boomFree && dist > 165 ? Math.max(this.level.chargeChance, 0.65) : this.level.chargeChance;
+          const wantCharge = self.chi >= T.CHI_CHARGE_COST && Math.random() < chargeProb;
+          this.holdingBend = true;
+          this.bendHoldTimer = 0;
+          this.chargeTarget = wantCharge ? 0.56 : 0.08;
+          this.attackWait = (0.65 + Math.random() * 0.55) * this.level.attackCooldownMult * sandboxSlow;
+        }
+      }
+
+      // Gentle speed throttling on easiest bot level by pulsing movement
+      let moveLeft = this.moveIntent < 0;
+      let moveRight = this.moveIntent > 0;
+      if (this.level.moveSpeedScale < 0.85 && Math.sin(world.time * 9) > 0.55) {
+        moveLeft = false;
+        moveRight = false;
+      }
+
+      const holdUpFly = inTrance && self.y > this.flyTargetY + 24;
+      const holdDown =
+        this.lightningTap ||
+        (self.config.id !== "fire" && self.config.id !== "bluefire" && this.shieldTimer > 0) ||
+        (this.meditateHold > 0 && self.onGround && !inTrance);
+
+      return {
+        left: moveLeft && this.meditateHold <= 0,
+        right: moveRight && this.meditateHold <= 0,
+        up: pressUp || holdUpFly,
+        down: holdDown,
+        downTap: this.lightningTap,
+        bend: this.holdingBend && !holdDown,
+      };
+    }
+  }
+
+  EB.AIController = AIController;
+})();
