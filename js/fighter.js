@@ -62,10 +62,38 @@
       this.kickDir = this.facing;
       this.hitstun = 0;
       this.chiBlockedTimer = 0;
+      this.limbLockTimer = 0;
       this.pinnedTimer = 0;
+      this.rootedTimer = 0;
+      this.frozenTimer = 0;
+      this.caltropSlowTimer = 0;
       this.parryBoostTimer = 0;
+      this.riposteTimer = 0;
+      this.cleaveBuffTimer = 0;
+      this.fanComboStep = 0;
+      this.fanComboResetTimer = 0;
+      this.whirlwindAnim = 0;
       this.flipAnim = 0;
       this.flipDir = this.facing;
+      this.lastMoveDir = 0;
+
+      // Elemental & martial specialty states
+      this.redirectTimer = 0;
+      this.flameSweepAnim = 0;
+      this.fireJetAnim = 0;
+      this.unhingedNotified = false;
+      this.seismicPulseTimer = 0;
+      this.seismicTarget = null;
+      this.stompDiving = false;
+      this.stonePoiseTimer = 0;
+      this.sprintRunTime = 0;
+      this.sprintDir = 0;
+      this.airScooterActive = false;
+      this.waterHealTime = 0;
+      this.waterHealing = false;
+      this.octopusActive = false;
+      this.wallTouchDir = 0;
+      this.headBounceCooldown = 0;
 
       // Zephyr's Meditation -> Sky Trance & Wind Glider flight state
       this.tranceTimer = 0;
@@ -75,7 +103,8 @@
       this.gliderOpen = 0;
       this.gliderTilt = 0;
 
-      // Maren's pressurized Water Jet hover/flight state (Obstacle Run & Sandbox!)
+      // Maren's pressurized Water Jet hover/flight state (full tank in Obstacle Run/Sandbox, compact spout in Duels!)
+      this.waterJetMaxFuel = T.WATER_JET_MAX_FUEL;
       this.waterJetFuel = T.WATER_JET_MAX_FUEL;
       this.waterJetActive = false;
       this.waterJetVisual = 0;
@@ -187,16 +216,43 @@
       this.kickDir = this.facing;
       this.hitstun = 0;
       this.chiBlockedTimer = 0;
+      this.limbLockTimer = 0;
       this.pinnedTimer = 0;
+      this.rootedTimer = 0;
+      this.frozenTimer = 0;
+      this.caltropSlowTimer = 0;
       this.parryBoostTimer = 0;
+      this.riposteTimer = 0;
+      this.cleaveBuffTimer = 0;
+      this.fanComboStep = 0;
+      this.fanComboResetTimer = 0;
+      this.whirlwindAnim = 0;
       this.flipAnim = 0;
       this.flipDir = this.facing;
+      this.lastMoveDir = 0;
+      this.redirectTimer = 0;
+      this.flameSweepAnim = 0;
+      this.fireJetAnim = 0;
+      this.unhingedNotified = false;
+      this.seismicPulseTimer = 0;
+      this.seismicTarget = null;
+      this.stompDiving = false;
+      this.stonePoiseTimer = 0;
+      this.sprintRunTime = 0;
+      this.sprintDir = 0;
+      this.airScooterActive = false;
+      this.waterHealTime = 0;
+      this.waterHealing = false;
+      this.octopusActive = false;
+      this.wallTouchDir = 0;
+      this.headBounceCooldown = 0;
       this.tranceTimer = 0;
       this.meditateTime = 0;
       this.meditating = false;
       this.tranceDownSuppress = false;
       this.gliderOpen = 0;
       this.gliderTilt = 0;
+      this.waterJetMaxFuel = T.WATER_JET_MAX_FUEL;
       this.waterJetFuel = T.WATER_JET_MAX_FUEL;
       this.waterJetActive = false;
       this.waterJetVisual = 0;
@@ -224,26 +280,62 @@
       this.regenDelay = T.SANDBOX_REGEN_DELAY;
       this.iFrames = T.HIT_IFRAMES;
       this.hitFlash = 0.22;
-      this.hitstun = 0.14;
-      this.vx = kbX;
-      this.vy = Math.min(this.vy, kbY);
-      this.onGround = false;
+
+      // Fire, Lava, or Lightning instantly melts Maren's Flash-Freeze trap!
+      if (this.frozenTimer > 0 && (elemType === "fire" || elemType === "lava" || elemType === "lightning" || elemType === "fire_dagger")) {
+        this.frozenTimer = 0;
+      }
+
+      // Petra's Heavy Tank mass & Stone-Armor poise reduce knockback and resist light flinch!
+      const isHeavyEarth = this.config.id === "earth";
+      const hasPoise = isHeavyEarth && this.stonePoiseTimer > 0 && damage < 13;
+      const kbScale = isHeavyEarth ? (hasPoise ? 0.35 : T.PETRA_KB_MULT) : 1.0;
+
+      if (!hasPoise) {
+        this.hitstun = 0.14;
+        this.vx = kbX * kbScale;
+        this.vy = Math.min(this.vy, kbY * (isHeavyEarth ? 0.86 : 1.0));
+        this.onGround = false;
+      } else {
+        this.vx += kbX * 0.22;
+      }
+      this.stompDiving = false;
+      this.waterHealing = false;
+      this.waterHealTime = 0;
       this.scaleX = 1.24;
       this.scaleY = 0.78;
       EB.audio.hit(damage >= 11);
     }
 
     applyChiBlock(duration) {
+      const alreadySealed = this.chiBlockedTimer > 0.12;
       this.chiBlockedTimer = Math.max(this.chiBlockedTimer, duration);
       this.chi = Math.max(0, this.chi - T.CHI_BLOCK_DRAIN);
       this.chiRegenDelay = Math.max(this.chiRegenDelay, duration * 0.65);
       this.charging = false;
       this.chargeTime = 0;
       this.chargeNotified = false;
+      if (alreadySealed) {
+        this.limbLockTimer = Math.max(this.limbLockTimer, T.LIMB_LOCK_DURATION);
+        this.shielding = false;
+        this.shieldBrokenCooldown = Math.max(this.shieldBrokenCooldown, T.LIMB_LOCK_DURATION);
+        return "limb_lock";
+      }
+      return "chi_seal";
     }
 
     applyPinned(duration) {
       this.pinnedTimer = Math.max(this.pinnedTimer, duration);
+    }
+
+    applyRooted(duration) {
+      this.rootedTimer = Math.max(this.rootedTimer, duration);
+      this.vx *= 0.15;
+    }
+
+    applyFrozen(duration) {
+      this.frozenTimer = Math.max(this.frozenTimer, duration);
+      this.vx *= 0.1;
     }
 
     blockHit(drain, pushX) {
@@ -251,7 +343,10 @@
       this.shieldFlash = 0.2;
       // Smart defense rewards a small Chi boost!
       this.chi = Math.min(T.CHI_MAX, this.chi + T.CHI_BLOCK_BONUS);
-      this.vx += pushX * 0.2;
+      // Torin's Iron Brace holds his ground with zero horizontal knockback!
+      if (this.config.id !== "boomerang") {
+        this.vx += pushX * 0.2;
+      }
       this.scaleX = 1.12;
       this.scaleY = 0.9;
       EB.audio.shieldBlock();
@@ -290,8 +385,24 @@
       if (this.kickAnim > 0) this.kickAnim -= dt;
       if (this.hitstun > 0) this.hitstun -= dt;
       if (this.chiBlockedTimer > 0) this.chiBlockedTimer = Math.max(0, this.chiBlockedTimer - dt);
+      if (this.limbLockTimer > 0) this.limbLockTimer = Math.max(0, this.limbLockTimer - dt);
       if (this.pinnedTimer > 0) this.pinnedTimer = Math.max(0, this.pinnedTimer - dt);
+      if (this.rootedTimer > 0) this.rootedTimer = Math.max(0, this.rootedTimer - dt);
+      if (this.frozenTimer > 0) this.frozenTimer = Math.max(0, this.frozenTimer - dt);
+      if (this.caltropSlowTimer > 0) this.caltropSlowTimer = Math.max(0, this.caltropSlowTimer - dt);
       if (this.parryBoostTimer > 0) this.parryBoostTimer = Math.max(0, this.parryBoostTimer - dt);
+      if (this.riposteTimer > 0) this.riposteTimer = Math.max(0, this.riposteTimer - dt);
+      if (this.cleaveBuffTimer > 0) this.cleaveBuffTimer = Math.max(0, this.cleaveBuffTimer - dt);
+      if (this.fanComboResetTimer > 0) {
+        this.fanComboResetTimer = Math.max(0, this.fanComboResetTimer - dt);
+        if (this.fanComboResetTimer === 0) this.fanComboStep = 0;
+      }
+      if (this.whirlwindAnim > 0) this.whirlwindAnim = Math.max(0, this.whirlwindAnim - dt);
+      if (this.redirectTimer > 0) this.redirectTimer = Math.max(0, this.redirectTimer - dt);
+      if (this.flameSweepAnim > 0) this.flameSweepAnim = Math.max(0, this.flameSweepAnim - dt);
+      if (this.fireJetAnim > 0) this.fireJetAnim = Math.max(0, this.fireJetAnim - dt);
+      if (this.stonePoiseTimer > 0) this.stonePoiseTimer = Math.max(0, this.stonePoiseTimer - dt);
+      if (this.headBounceCooldown > 0) this.headBounceCooldown = Math.max(0, this.headBounceCooldown - dt);
       if (this.flipAnim > 0) this.flipAnim = Math.max(0, this.flipAnim - dt);
       if (this.tranceTimer > 0) this.tranceTimer = Math.max(0, this.tranceTimer - dt);
 
@@ -300,10 +411,12 @@
       this.scaleY += (1 - this.scaleY) * Math.min(1, dt * 14);
 
       const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      this.lastMoveDir = moveDir;
       const upPressed = (input.up && !this.prevUp) || !!input.upTap;
       const downPressed = (input.down && !this.prevDown) || !!input.downTap;
       const bendPressed = (input.bend && !this.prevBend) || !!input.bendTap;
       const bendReleased = !input.bend && this.prevBend;
+      const isImmobilized = this.frozenTimer > 0 || this.rootedTimer > 0;
 
       this.prevUp = !!input.up;
       this.prevDown = !!input.down;
@@ -375,26 +488,80 @@
         this.meditating = false;
       }
 
-      // KENJI & SECRET NOVA OFFENSIVE DOWN ABILITY: Lightning Bolt replaces defensive shield!
+      // KENJI & SECRET NOVA OFFENSIVE DOWN ABILITIES (No Shield — pure fire offense!)
       const useChiNow = options.useChi !== false;
       const isNoBlockFire = this.config.id === "fire" || this.config.id === "bluefire";
-      if (isNoBlockFire && (downPressed || input.down) && this.hitstun <= 0) {
+      if (this.config.id === "fire" && (downPressed || input.down) && this.hitstun <= 0) {
+        if (this.lightningCooldown <= 0) {
+          this._castKenjiSweep(opponent, world, options.autoAim, useChiNow, downPressed);
+        }
+      } else if (this.config.id === "bluefire" && (downPressed || input.down) && this.hitstun <= 0) {
         if (this.lightningCooldown <= 0) {
           this._castLightning(opponent, world, options.autoAim, useChiNow, downPressed);
         }
       }
 
-      // Nova's crackling blue-electric sparks (wilder when under 45% HP!)
+      // TORIN TACTICAL RECALL: Pressing Down while Boomerang is outbound snaps it straight back!
+      if (this.config.id === "boomerang" && downPressed && this.hitstun <= 0 && world.recallBoomerang) {
+        world.recallBoomerang(this.index);
+      }
+
+      // PETRA AERIAL SEISMIC SLAM: Pressing Down mid-air slams straight into the floor!
+      if (
+        this.config.id === "earth" &&
+        downPressed &&
+        !this.onGround &&
+        !this.stompDiving &&
+        this.hitstun <= 0 &&
+        !isImmobilized
+      ) {
+        this.stompDiving = true;
+        this.vy = Math.max(this.vy, T.PETRA_STOMP_VY);
+        this.vx *= 0.3;
+        this.stonePoiseTimer = 0.45;
+        this.shieldSuppressUntilRelease = true;
+        world.addRing(this.x, this.y - 26, 36, EB.COLORS.earthLight, 3, 0.22);
+      }
+
+      // PETRA SEISMIC SENSE: Barefoot ground awareness detects grounded opponents!
+      if (this.config.id === "earth" && this.onGround && this.hitstun <= 0) {
+        this.seismicPulseTimer -= dt;
+        if (this.seismicPulseTimer <= 0) {
+          this.seismicPulseTimer = 0.95;
+          world.addRing(this.x, this.y - 2, 68, "rgba(210, 232, 190, 0.52)", 2, 0.44);
+        }
+        if (
+          opponent &&
+          opponent.onGround &&
+          Math.abs(opponent.x - this.x) <= T.PETRA_SEISMIC_RANGE &&
+          Math.abs(opponent.y - this.y) <= 135
+        ) {
+          this.seismicTarget = { x: opponent.x, y: opponent.y };
+        } else {
+          this.seismicTarget = null;
+        }
+      } else {
+        this.seismicTarget = null;
+      }
+
+      // Nova's crackling blue-electric sparks + 2-phase shift ("UNHINGED!" below 45% HP!)
       if (this.config.id === "bluefire") {
-        const unhinged = this.hp < this.maxHp * 0.45;
-        if (Math.random() < dt * (unhinged ? 15 : 5)) {
+        const unhinged = this.hp < this.maxHp * T.NOVA_UNHINGED_RATIO;
+        if (unhinged && !this.unhingedNotified) {
+          this.unhingedNotified = true;
+          world.addRing(this.x, this.y - 30, 72, EB.COLORS.blueFire, 4, 0.4);
+          world.addRing(this.x, this.y - 30, 46, EB.COLORS.lightningCore, 2.5, 0.3);
+          world.addCallout(this.x, this.y - 84, "UNHINGED!", "#0c3a80", "#d4f2ff");
+          if (EB.audio.castLightning) EB.audio.castLightning();
+        }
+        if (Math.random() < dt * (unhinged ? 18 : 4.5)) {
           world.spawnParticle({
             type: "spark",
             x: this.x + (Math.random() - 0.5) * 30,
             y: this.y - 26 - Math.random() * 34,
-            vx: (Math.random() - 0.5) * (unhinged ? 170 : 95),
+            vx: (Math.random() - 0.5) * (unhinged ? 185 : 85),
             vy: -40 - Math.random() * 90,
-            radius: unhinged ? 3.2 : 2.4,
+            radius: unhinged ? 3.4 : 2.2,
             color: Math.random() < 0.55 ? EB.COLORS.lightningCore : EB.COLORS.blueFire,
             gravityScale: -0.05,
             maxAge: 0.26,
@@ -402,11 +569,13 @@
         }
       }
 
-      // HOLD-DOWN ELEMENTAL SHIELD (predictable, stays firmly planted; Fire/Bluefire have NO shield — pure offense!)
+      // HOLD-DOWN ELEMENTAL SHIELD (Fire/Bluefire have NO shield; Limb Lock also disables shield!)
       const wantsShield =
         !isNoBlockFire &&
         (!!input.down || downPressed) &&
         !this.meditating &&
+        !this.stompDiving &&
+        this.limbLockTimer <= 0 &&
         this.hitstun <= 0 &&
         this.shieldBrokenCooldown <= 0 &&
         !this.shieldSuppressUntilRelease;
@@ -423,29 +592,109 @@
             this.shieldPulseCooldown = T.SHIELD_PULSE_COOLDOWN;
           }
         }
-        this.shieldEnergy = Math.max(0, this.shieldEnergy - dt);
+        // Maren's Octopus Form activates when shielding in/near water or ice; Holding Down on water/ice channels Healing Waters!
+        if (this.config.id === "water") {
+          const onWaterOrIce = this.inWater || this.onIce;
+          this.octopusActive =
+            onWaterOrIce || !!(world.hasWaterNearby && world.hasWaterNearby(this.x, this.y, 145));
+          if (this.onGround && onWaterOrIce && this.hp < this.maxHp) {
+            this.waterHealTime += dt;
+            if (this.waterHealTime >= T.WATER_HEAL_DELAY) {
+              this.waterHealing = true;
+              this.hp = Math.min(this.maxHp, this.hp + T.WATER_HEAL_RATE * dt);
+              if (EB.audio.waterHealPulse) EB.audio.waterHealPulse();
+              if (Math.random() < dt * 10) {
+                world.spawnParticle({
+                  type: "spark",
+                  x: this.x + (Math.random() - 0.5) * 32,
+                  y: this.y - 12 - Math.random() * 28,
+                  vx: (Math.random() - 0.5) * 32,
+                  vy: -48 - Math.random() * 48,
+                  radius: 2.8 + Math.random() * 1.6,
+                  color: Math.random() < 0.6 ? "#9be7ff" : "#e8fff8",
+                  gravityScale: -0.08,
+                  maxAge: 0.44,
+                });
+              }
+            }
+          } else {
+            this.waterHealTime = 0;
+            this.waterHealing = false;
+          }
+        }
+        // Shield drains normally unless Maren is peacefully channeling Healing Waters (still breaks if struck!)
+        const drainRate = this.waterHealing ? 0.12 : 1.0;
+        this.shieldEnergy = Math.max(0, this.shieldEnergy - dt * drainRate);
         if (this.shieldEnergy <= 0) {
           this.shielding = false;
+          this.waterHealing = false;
+          this.waterHealTime = 0;
+          this.octopusActive = false;
           this.shieldBrokenCooldown = 0.85;
         }
       } else {
         this.shielding = false;
+        this.waterHealing = false;
+        this.waterHealTime = 0;
+        this.octopusActive = false;
         const shieldRegen = this.config.id === "chi" ? T.SHIELD_REGEN_RATE * 1.35 : T.SHIELD_REGEN_RATE;
         this.shieldEnergy = Math.min(T.SHIELD_MAX_ENERGY, this.shieldEnergy + shieldRegen * dt);
       }
 
+      // ZEPHYR AIR SCOOTER PASSIVE: Sprinting continuously on the ground summons his spinning Air Scooter!
+      if (
+        this.config.id === "air" &&
+        this.onGround &&
+        !this.shielding &&
+        !this.meditating &&
+        !this.charging &&
+        this.hitstun <= 0 &&
+        !isImmobilized &&
+        moveDir !== 0
+      ) {
+        if (moveDir === this.sprintDir) {
+          this.sprintRunTime += dt;
+        } else {
+          this.sprintDir = moveDir;
+          this.sprintRunTime = 0;
+        }
+        this.airScooterActive = this.sprintRunTime >= T.AIR_SCOOTER_TIME;
+        if (this.airScooterActive && Math.random() < dt * 12) {
+          world.spawnParticle({
+            type: "spark",
+            x: this.x - moveDir * 10 + (Math.random() - 0.5) * 10,
+            y: this.y - 4,
+            vx: -moveDir * 95 + (Math.random() - 0.5) * 35,
+            vy: -25 - Math.random() * 40,
+            radius: 2.6 + Math.random() * 1.6,
+            color: Math.random() < 0.6 ? "#e9faf6" : EB.COLORS.air,
+            gravityScale: -0.05,
+            maxAge: 0.28,
+          });
+        }
+      } else {
+        this.sprintRunTime = 0;
+        this.airScooterActive = false;
+      }
+
       const inTrance = this.isSkyTrance();
       const wasGliding = this.isGliding();
-      const pinMult = this.pinnedTimer > 0 ? 0.5 : 1.0;
-      const parryMult = this.parryBoostTimer > 0 ? 1.24 : 1.0;
+      const pinMult = this.pinnedTimer > 0 ? 0.52 : 1.0;
+      const caltropMult = this.caltropSlowTimer > 0 ? 0.62 : 1.0;
+      const limbMult = this.limbLockTimer > 0 ? 0.55 : 1.0;
+      const parryMult = this.parryBoostTimer > 0 ? 1.26 : 1.0;
+      const scooterMult = this.airScooterActive ? T.AIR_SCOOTER_SPEED_MULT : 1.0;
 
-      // Horizontal Movement (calm & controlled; seated calmly while meditating; soaring on Glider or Water Jet!)
-      const allowWaterJet = !!(options.allowWaterJet || options.sandbox || options.platformer);
+      // Maren's pressurized Water Spout: full tank in Obstacle Run/Sandbox, compact spout in Duels!
+      const fullWaterJet = !!(options.allowWaterJet || options.sandbox || options.platformer);
+      const maxJetFuel = fullWaterJet ? T.WATER_JET_MAX_FUEL : T.WATER_JET_DUEL_MAX_FUEL;
+      this.waterJetMaxFuel = maxJetFuel;
+      if (this.waterJetFuel > maxJetFuel) this.waterJetFuel = maxJetFuel;
       const canWaterJetNow =
-        allowWaterJet &&
         this.config.id === "water" &&
         !this.onGround &&
         !this.shielding &&
+        !isImmobilized &&
         this.hitstun <= 0 &&
         !!input.up &&
         this.waterJetFuel > 0.03 &&
@@ -471,27 +720,39 @@
       } else {
         this.waterJetActive = false;
         if (this.inWater) {
-          this.waterJetFuel = Math.min(T.WATER_JET_MAX_FUEL, this.waterJetFuel + T.WATER_JET_REFILL_WATER * dt);
+          this.waterJetFuel = Math.min(maxJetFuel, this.waterJetFuel + T.WATER_JET_REFILL_WATER * dt);
         } else if (this.onGround) {
-          this.waterJetFuel = Math.min(T.WATER_JET_MAX_FUEL, this.waterJetFuel + T.WATER_JET_REFILL_GROUND * dt);
+          this.waterJetFuel = Math.min(maxJetFuel, this.waterJetFuel + T.WATER_JET_REFILL_GROUND * dt);
         }
       }
 
       if (this.hitstun <= 0) {
-        if (this.meditating) {
-          this.vx += (0 - this.vx) * Math.min(1, 18 * dt);
+        if (this.meditating || isImmobilized) {
+          this.vx += (0 - this.vx) * Math.min(1, 20 * dt);
         } else if (inTrance && !this.onGround) {
           const shieldScale = this.shielding ? 0.78 : 1.0;
-          const targetVx = moveDir * T.TRANCE_FLIGHT_SPEED_X * (this.charging ? 0.85 : 1.0) * shieldScale * pinMult;
+          const targetVx = moveDir * T.TRANCE_FLIGHT_SPEED_X * (this.charging ? 0.85 : 1.0) * shieldScale * pinMult * limbMult;
           this.vx += (targetVx - this.vx) * Math.min(1, 10.5 * dt);
         } else if (this.waterJetActive) {
-          const targetVx = moveDir * T.WATER_JET_AIR_SPEED * (this.charging ? 0.82 : 1.0) * pinMult;
+          const targetVx = moveDir * T.WATER_JET_AIR_SPEED * (this.charging ? 0.82 : 1.0) * pinMult * limbMult;
           this.vx += (targetVx - this.vx) * Math.min(1, 10.5 * dt);
         } else {
           const shieldScale = this.shielding ? 0.25 : 1.0;
-          const speedMult = (this.inWater ? 0.88 : 1.0) * (this.charging ? 0.72 : 1.0) * shieldScale * pinMult * parryMult;
+          // Maren surges faster in water puddles instead of being slowed!
+          const waterTerrainMult = this.inWater ? (this.config.id === "water" ? 1.16 : 0.88) : 1.0;
+          const speedMult =
+            waterTerrainMult *
+            (this.charging ? 0.72 : 1.0) *
+            shieldScale *
+            pinMult *
+            caltropMult *
+            limbMult *
+            parryMult *
+            scooterMult;
           const targetVx = moveDir * this.config.speed * speedMult;
-          const accel = this.onGround ? (this.onIce && !this.shielding ? 6.5 : 22) : 13;
+          // Maren skates cleanly on Ice and Zephyr's Air Scooter ignores ice slip!
+          const slipsOnIce = this.onIce && !this.shielding && this.config.id !== "water" && !this.airScooterActive;
+          const accel = this.onGround ? (slipsOnIce ? 6.5 : 22) : 13;
           this.vx += (targetVx - this.vx) * Math.min(1, accel * dt);
         }
 
@@ -506,8 +767,10 @@
         }
       }
 
-      // Execute Jump / Sky Trance Glider Takeoff (normal, double-jump, or smooth upward takeoff!)
-      if (inTrance && this.hitstun <= 0) {
+      // Execute Jump / Wall-Kick / Flame-Jet Double Jump / Sky Trance Glider Takeoff!
+      if (isImmobilized) {
+        this.jumpBuffer = 0;
+      } else if (inTrance && this.hitstun <= 0) {
         if ((this.jumpBuffer > 0 || input.up) && this.onGround) {
           this.shielding = false;
           this.vy = -Math.max(T.TRANCE_FLIGHT_SPEED_UP, this.config.jumpVel * 0.62);
@@ -535,6 +798,23 @@
           this.scaleX = 0.8;
           this.scaleY = 1.24;
           EB.audio.jump(false);
+        } else if (this.config.id === "chi" && this.wallTouchDir !== 0) {
+          // Juno's Circus Wall-Kick off Arena Walls or Petra's Stone Walls!
+          const kickDir = -this.wallTouchDir;
+          this.shielding = false;
+          this.vx = kickDir * 440;
+          this.vy = -this.config.jumpVel * 0.96;
+          this.facing = kickDir;
+          this.jumpsLeft = Math.max(1, this.jumpsLeft);
+          this.jumpBuffer = 0;
+          this.wallTouchDir = 0;
+          this.flipAnim = 0.3;
+          this.flipDir = kickDir;
+          this.scaleX = 0.78;
+          this.scaleY = 1.24;
+          world.addRing(this.x, this.y - 24, 38, EB.COLORS.chiLight, 3.2, 0.24);
+          world.addCallout(this.x, this.y - 72, "WALL KICK!", "#ffffff", "#de5d87");
+          if (EB.audio.wallKick) EB.audio.wallKick();
         } else if (this.jumpsLeft > 0) {
           this.shielding = false;
           this.vy = -this.config.jumpVel * 0.88;
@@ -545,6 +825,17 @@
           if (this.config.id === "chi") {
             this.flipAnim = 0.26;
             this.flipDir = this.facing;
+          } else if (this.config.id === "fire" || this.config.id === "bluefire") {
+            // Kenji & Nova Flame-Jet Double Jump! (Directional fire boost + melts ice / heats stone below!)
+            const isBlue = this.config.id === "bluefire";
+            this.fireJetAnim = 0.26;
+            if (moveDir !== 0) {
+              this.vx += moveDir * (isBlue ? 175 : 135);
+            }
+            if (world.triggerFireJetBurst) {
+              world.triggerFireJetBurst(this, isBlue);
+            }
+            EB.audio.castFire(false, isBlue);
           }
           world.addRing(this.x, this.y - 6, 30, this.config.accent, 3, 0.22);
           EB.audio.jump(true);
@@ -645,6 +936,7 @@
 
       // Gravity / Glider Flight / Maren Water Jet & Integration
       const prevY = this.y;
+      const wasOnGround = this.onGround;
       const glidingNow = this.isGliding();
       const wantsGlideDive = !!input.down && !this.tranceDownSuppress;
       if (glidingNow) {
@@ -673,6 +965,17 @@
 
       // Resolve Arena Walls, Platforms, Pillars, and Floor (or side-scrolling Platformer course!)
       this._resolveCollisions(prevY, world, glidingNow && wantsGlideDive);
+
+      // Petra's Aerial Seismic Slam lands with a thunderous shockwave + pops 2 kickable rocks!
+      if (!wasOnGround && this.onGround && this.stompDiving) {
+        this.stompDiving = false;
+        this.earthStompAnim = 0.22;
+        this.scaleX = 1.3;
+        this.scaleY = 0.72;
+        if (world.triggerSeismicSlam) {
+          world.triggerSeismicSlam(this, options.fighters);
+        }
+      }
 
       // Smooth Water Jet visual spring
       this.waterJetVisual += ((this.waterJetActive ? 1 : 0) - this.waterJetVisual) * Math.min(1, dt * 16);
@@ -742,59 +1045,102 @@
       const elem = this.getActiveElement();
 
       if (elem === "earth") {
-        // Plant bare feet & raise a solid Stone Wall right in front of Petra (no involuntary jump/dash!)
+        // Plant bare feet & raise a solid Stone Wall right in front of Petra + Metalbending Warp cameo!
         if (this.onGround) {
           const wallDir = opponent ? (opponent.x >= this.x ? 1 : -1) : this.facing;
           world.addRing(this.x, this.y - 4, 62, "#d8e8c8", 2.5, 0.3);
           world.spawnPillar(this.x + wallDir * 68, this.y, this.index, this.x, wallDir);
           EB.audio.castEarth(false);
         }
+        if (world.triggerMetalWarp) {
+          world.triggerMetalWarp(this, opponent);
+        }
         return;
       }
 
       if (elem === "water") {
-        // Frost Shield pulse: freezes nearby water into Ice or quenches Lava!
-        world.triggerFrostPulse(this.x, this.y - 26, 118, this.index);
+        // Frost Shield pulse: freezes nearby water into Ice, traps wet foes, or quenches Lava!
+        world.triggerFrostPulse(this.x, this.y - 26, 118, this.index, fighters);
+        // Octopus Form pulse: swirling water tendrils slap close opponents back when near water!
+        if (this.inWater || (world.hasWaterNearby && world.hasWaterNearby(this.x, this.y, 145))) {
+          this.octopusActive = true;
+          for (const f of fighters || []) {
+            if (!f || f.index === this.index) continue;
+            const dx = f.x - this.x;
+            const dy = f.y - this.y;
+            if (Math.hypot(dx, dy) < 110 && !world.noFriendlyFire) {
+              const pushDir = dx >= 0 ? 1 : -1;
+              f.vx = pushDir * 310;
+              f.vy = Math.min(f.vy, -195);
+              world.addRing(f.x, f.y - 26, 36, EB.COLORS.waterLight, 3, 0.24);
+            }
+          }
+        }
       } else if (elem === "air") {
         // Air Bubble pulse: deflects incoming rocks, fire, and water right back!
         world.triggerWindPulse(this.x, this.y - 28, 134, this.facing, this.index, fighters);
         EB.audio.castAir(false);
       } else if (elem === "fan") {
-        // Jade Parry pulse: crisp war-fan parry burst that reflects nearby shots!
-        world.addRing(this.x, this.y - 28, 86, EB.COLORS.fanGold, 3.2, 0.24);
+        // Jade Parry pulse: crisp war-fan parry burst that reflects nearby shots + charges Jade Riposte!
+        world.addRing(this.x, this.y - 28, 90, EB.COLORS.fanGold, 3.4, 0.24);
         if (EB.audio.fanSlash) EB.audio.fanSlash(false);
         for (const p of world.particles) {
           if (p.dead || p.owner === this.index || p.type === "spark" || p.type === "steam" || p.type === "cyclone") continue;
-          if (Math.hypot(p.x - this.x, p.y - (this.y - 28)) <= 88 + p.radius) {
+          if (Math.hypot(p.x - this.x, p.y - (this.y - 28)) <= 92 + p.radius) {
             const away = p.x >= this.x ? 1 : -1;
-            const spd = Math.max(460, Math.hypot(p.vx, p.vy));
+            const spd = Math.max(520, Math.hypot(p.vx, p.vy) * 1.2);
             p.vx = away * spd;
-            p.vy = -100;
+            p.vy = -90;
             p.owner = this.index;
             p.deflected = true;
             this.parryBoostTimer = T.PARRY_BOOST_DURATION;
+            this.riposteTimer = T.RIPOSTE_DURATION;
+            this.chi = Math.min(T.CHI_MAX, this.chi + 12);
             world.stats.deflect++;
-            world.addCallout(p.x, p.y - 24, "PARRY!", "#1c5234", "#dff7e7");
+            world.addCallout(p.x, p.y - 24, "JADE PARRY!", "#1c5234", "#dff7e7");
           }
         }
       } else if (elem === "boomerang") {
-        // Iron Guard pulse: sturdy brace ring
+        // Iron Brace pulse: sturdy zero-knockback scout brace ring!
         world.addRing(this.x, this.y - 28, 68, EB.COLORS.boomerang, 3, 0.24);
         if (EB.audio.bladeClink) EB.audio.bladeClink();
       } else if (elem === "dagger") {
-        // Blade Parry pulse: slices nearby enemy light projectiles cleanly into sparks!
-        world.addRing(this.x, this.y - 28, 92, EB.COLORS.dagger, 3, 0.22);
+        // Blade Counter pulse: slices enemy projectiles & effortlessly flicks a free counter-stiletto back!
+        world.addRing(this.x, this.y - 28, 96, EB.COLORS.dagger, 3, 0.22);
         if (EB.audio.bladeClink) EB.audio.bladeClink();
+        let countered = false;
         for (const p of world.particles) {
           if (p.dead || p.owner === this.index || p.owner === -1) continue;
           if (p.type !== "fire" && p.type !== "water" && p.type !== "ice" && p.type !== "dagger" && p.type !== "air") continue;
-          if (Math.hypot(p.x - this.x, p.y - (this.y - 28)) <= 92 + p.radius) {
+          if (Math.hypot(p.x - this.x, p.y - (this.y - 28)) <= 96 + p.radius) {
             p.dead = true;
             world._spawnSparks(p.x, p.y, EB.COLORS.steel, 5);
+            if (!countered) {
+              countered = true;
+              const ang = opponent
+                ? Math.atan2(opponent.y - opponent.height * 0.52 - (this.y - 30), opponent.x - this.x)
+                : this.aimAngle;
+              world.spawnParticle({
+                type: "dagger",
+                owner: this.index,
+                x: this.x + Math.cos(ang) * 26,
+                y: this.y - 30 + Math.sin(ang) * 12,
+                vx: Math.cos(ang) * 940,
+                vy: Math.sin(ang) * 940,
+                radius: 12,
+                damage: 8,
+                knockback: 185,
+                pins: false,
+                counterFlick: true,
+                rotation: ang,
+              });
+              if (EB.audio.bladeThrow) EB.audio.bladeThrow(false);
+              world.addCallout(this.x, this.y - 72, "COUNTER FLICK!", "#ffffff", "#8f2740");
+            }
           }
         }
       } else if (elem === "chi") {
-        // Acrobat Guard pulse: nimble pink spring-aura
+        // Acrobat Flip Guard pulse: nimble pink spring-aura
         world.addRing(this.x, this.y - 28, 72, EB.COLORS.chiLight, 3, 0.24);
       }
     }
@@ -841,11 +1187,83 @@
       return { x: gx, y: surfaceY };
     }
 
+    _castKenjiSweep(opponent, world, autoAim, useChi, notifyLowChi) {
+      const chiCost = T.KENJI_SWEEP_CHI_COST;
+      if (this.chiBlockedTimer > 0 || (useChi && this.chi < chiCost)) {
+        if (notifyLowChi) {
+          this.chiFlash = 0.34;
+          EB.audio.lowChi();
+        }
+        return false;
+      }
+
+      if (useChi) {
+        this.chi = Math.max(0, this.chi - chiCost);
+        this.chiRegenDelay = T.CHI_REGEN_DELAY;
+      }
+
+      this.charging = false;
+      this.chargeTime = 0;
+      this.chargeNotified = false;
+      this.lightningCooldown = T.KENJI_SWEEP_COOLDOWN;
+      this.bendCooldown = Math.max(this.bendCooldown, 0.22);
+      this.castAnim = 0.28;
+      this.flameSweepAnim = 0.3;
+      this.redirectTimer = T.KENJI_REDIRECT_WINDOW;
+      this.scaleX = 1.24;
+      this.scaleY = 0.8;
+      if (this.onGround) {
+        this.vy = -125;
+        this.onGround = false;
+      }
+
+      if (autoAim && opponent) {
+        this.facing = opponent.x >= this.x ? 1 : -1;
+      }
+
+      if (EB.audio.flameSweep) EB.audio.flameSweep();
+      world.addRing(this.x, this.y - 18, 66, EB.COLORS.fireCore, 3.8, 0.28);
+      world.addRing(this.x, this.y - 18, 48, EB.COLORS.fire, 3.2, 0.24);
+
+      // Twin low-ground spinning flame sweep projectiles to BOTH sides (melts ice, heats stones, punishes flanks!)
+      for (const dir of [-1, 1]) {
+        world.spawnParticle({
+          type: "fire",
+          owner: this.index,
+          x: this.x + dir * 24,
+          y: this.y - 14,
+          vx: dir * 560,
+          vy: -18,
+          gravityScale: 0.04,
+          radius: 13.5,
+          damage: 9.5,
+          knockback: 295,
+          maxAge: 0.56,
+        });
+      }
+      // Subtle close-range flame spin slash around Kenji's legs
+      world.spawnSlash({
+        owner: this.index,
+        kind: "fire_dagger",
+        x: this.x,
+        y: this.y - 22,
+        angle: this.facing >= 0 ? 0 : Math.PI,
+        reach: 112,
+        arcHalf: Math.PI * 0.92,
+        damage: 9,
+        knockback: 310,
+        kbY: -255,
+        pillarDamage: 10,
+        duration: 0.24,
+      });
+      return true;
+    }
+
     _castLightning(opponent, world, autoAim, useChi, notifyLowChi) {
       const isNova = this.config.id === "bluefire";
-      const unhinged = isNova && this.hp < this.maxHp * 0.45;
+      const unhinged = isNova && this.hp < this.maxHp * T.NOVA_UNHINGED_RATIO;
       const chiCost = isNova ? T.NOVA_LIGHTNING_CHI_COST : T.LIGHTNING_CHI_COST;
-      const cd = isNova ? (unhinged ? 0.78 : T.NOVA_LIGHTNING_COOLDOWN) : T.LIGHTNING_COOLDOWN;
+      const cd = isNova ? (unhinged ? 0.76 : T.NOVA_LIGHTNING_COOLDOWN) : T.LIGHTNING_COOLDOWN;
 
       if (this.chiBlockedTimer > 0 || (useChi && this.chi < chiCost)) {
         if (notifyLowChi) {
@@ -881,31 +1299,44 @@
       world._spawnSparks(ox, oy, EB.COLORS.lightningCore, isNova ? 8 : 5);
 
       if (isNova) {
-        // Nova: wild twin-forked Storm Lightning + agile recoil hop!
-        const jitter = (Math.random() - 0.5) * (unhinged ? 0.1 : 0.06);
-        const sideSign = Math.random() < 0.5 ? -1 : 1;
-        const wildOffset = sideSign * (0.24 + Math.random() * 0.12);
-        world.spawnLightning({
-          owner: this.index,
-          angle: this.aimAngle + jitter,
-          length: 515,
-          damage: 12.5,
-          knockback: 310,
-          telegraph: 0.05,
-        });
-        world.spawnLightning({
-          owner: this.index,
-          angle: this.aimAngle + wildOffset,
-          length: 410,
-          damage: 9,
-          knockback: 240,
-          telegraph: 0.065,
-        });
-        this.vx -= this.facing * 125;
-        this.vy = Math.min(this.vy, -95);
-        if (Math.random() < 0.3) {
-          const quips = ["ZAP-HA!", "MORE LIGHTNING!", "BLUE FIRE!", "HEHE!"];
-          world.addCallout(this.x, this.y - 76, quips[Math.floor(Math.random() * quips.length)], "#0d3b66", "#d4f2ff");
+        if (unhinged) {
+          // Nova Unhinged (<45% HP): wild twin-forked Storm Lightning + agile recoil hop!
+          const jitter = (Math.random() - 0.5) * 0.1;
+          const sideSign = Math.random() < 0.5 ? -1 : 1;
+          const wildOffset = sideSign * (0.24 + Math.random() * 0.12);
+          world.spawnLightning({
+            owner: this.index,
+            angle: this.aimAngle + jitter,
+            length: 520,
+            damage: 13,
+            knockback: 315,
+            telegraph: 0.048,
+          });
+          world.spawnLightning({
+            owner: this.index,
+            angle: this.aimAngle + wildOffset,
+            length: 420,
+            damage: 9.5,
+            knockback: 245,
+            telegraph: 0.064,
+          });
+          this.vx -= this.facing * 135;
+          this.vy = Math.min(this.vy, -110);
+          if (Math.random() < 0.35) {
+            const quips = ["ZAP-HA!", "MORE LIGHTNING!", "BLUE FIRE!", "HEHE!"];
+            world.addCallout(this.x, this.y - 76, quips[Math.floor(Math.random() * quips.length)], "#0d3b66", "#d4f2ff");
+          }
+        } else {
+          // Nova Precision (>=45% HP): cold, surgical single high-voltage Lightning Bolt!
+          world.spawnLightning({
+            owner: this.index,
+            angle: this.aimAngle,
+            length: 540,
+            damage: 14.5,
+            knockback: 325,
+            telegraph: 0.045,
+          });
+          this.vx -= this.facing * 52;
         }
       } else {
         world.spawnLightning({
@@ -994,74 +1425,117 @@
         }
       } else if (elem === "fire") {
         if (charged) {
-          // Charged Fire -> Solar Stream (blazing 4-orb volley with multi-hit chip that melts stones into Lava!)
+          // Charged Kenji -> Blazing Flame Whip (roaring serpentine fire lash that melts stones to Lava & cracks a fireball!)
           EB.audio.castFire(true);
-          for (let i = 0; i < 4; i++) {
-            const spread = (i - 1.5) * 0.08;
-            const ang = this.aimAngle + spread;
-            const spd = 685 + i * 27;
+          world.spawnWaterWhip({
+            owner: this.index,
+            kind: "fire",
+            angle: this.aimAngle,
+            length: 295,
+            damage: 13.5,
+            knockback: 320,
+            empowered: true,
+          });
+          world.addRing(ox, oy, 46, EB.COLORS.fire, 4, 0.26);
+        } else {
+          // Tap Kenji -> Fierce Twin Fire Daggers up close, or snappy Ember Bolt at range!
+          const oppClose =
+            opponent &&
+            !world.isPlatformer &&
+            Math.hypot(opponent.x - this.x, opponent.y - this.y) < 150;
+          if (oppClose) {
+            EB.audio.castFire(false);
+            const dirX = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
+            this.vx += dirX * 215;
+            world.spawnSlash({
+              owner: this.index,
+              kind: "fire_dagger",
+              x: this.x,
+              y: this.y - this.height * 0.52,
+              angle: this.aimAngle,
+              reach: 130,
+              arcHalf: 0.96,
+              damage: 12,
+              knockback: 285,
+              kbY: -230,
+              pillarDamage: 12,
+              duration: 0.22,
+            });
+            world.addRing(ox, oy, 36, EB.COLORS.fireCore, 3, 0.2);
+          } else {
+            EB.audio.castFire(false);
+            const spd = 735;
             world.spawnParticle({
               type: "fire",
               owner: this.index,
               x: ox,
               y: oy,
-              vx: Math.cos(ang) * spd,
-              vy: Math.sin(ang) * spd,
-              radius: 15,
+              vx: Math.cos(this.aimAngle) * spd,
+              vy: Math.sin(this.aimAngle) * spd,
+              radius: 14,
               damage: 11.5,
-              volleyChip: 4,
-              charged: true,
-              maxAge: 1.55,
             });
           }
-          world.addRing(ox, oy, 46, EB.COLORS.fire, 4, 0.26);
-        } else {
-          // Tap Fire -> Bright snappy Ember Bolt
-          EB.audio.castFire(false);
-          const spd = 725;
-          world.spawnParticle({
-            type: "fire",
-            owner: this.index,
-            x: ox,
-            y: oy,
-            vx: Math.cos(this.aimAngle) * spd,
-            vy: Math.sin(this.aimAngle) * spd,
-            radius: 14,
-            damage: 11.5,
-          });
         }
       } else if (elem === "bluefire") {
-        // Secret Nova: Intense blazing BLUE FIRE with slightly wild spread!
-        const unhinged = this.hp < this.maxHp * 0.45;
-        const chaos = unhinged ? 0.13 : 0.085;
+        // Secret Nova: 2-Phase Blue Fire! Precision Azure Lance above 45% HP -> Unhinged Blue Inferno below 45%!
+        const unhinged = this.hp < this.maxHp * T.NOVA_UNHINGED_RATIO;
+        if (unhinged) {
+          this.bendCooldown = charged ? 0.34 : 0.26;
+        }
         if (charged) {
           EB.audio.castFire(true, true);
-          for (let i = -2; i <= 2; i++) {
-            const ang = this.aimAngle + i * 0.085 + (Math.random() - 0.5) * chaos;
-            const spd = 735 + Math.abs(i) * 18;
+          if (unhinged) {
+            const chaos = 0.14;
+            for (let i = -2; i <= 2; i++) {
+              const ang = this.aimAngle + i * 0.088 + (Math.random() - 0.5) * chaos;
+              const spd = 745 + Math.abs(i) * 18;
+              world.spawnParticle({
+                type: "fire",
+                blueFlame: true,
+                owner: this.index,
+                x: ox,
+                y: oy,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                radius: 14.5,
+                damage: 11.5,
+                volleyChip: 3.5,
+                charged: true,
+                maxAge: 1.5,
+              });
+            }
+            world.addRing(ox, oy, 50, EB.COLORS.blueFire, 4, 0.26);
+            if (Math.random() < 0.34) {
+              world.addCallout(this.x, this.y - 76, "BLUE INFERNO!", "#0c3a80", "#d4f0ff");
+            }
+          } else {
+            // Cold Precision Phase (>=45% HP): Blazing straight-line piercing Azure Lance!
+            const spd = 1040;
             world.spawnParticle({
               type: "fire",
               blueFlame: true,
+              lance: true,
+              pierceLight: true,
               owner: this.index,
               x: ox,
               y: oy,
-              vx: Math.cos(ang) * spd,
-              vy: Math.sin(ang) * spd,
-              radius: 14.5,
-              damage: 11,
-              volleyChip: 3.5,
+              vx: Math.cos(this.aimAngle) * spd,
+              vy: Math.sin(this.aimAngle) * spd,
+              gravityScale: 0,
+              radius: 15.5,
+              damage: 14.5,
+              knockback: 315,
               charged: true,
-              maxAge: 1.5,
+              rotation: this.aimAngle,
+              maxAge: 1.15,
             });
-          }
-          world.addRing(ox, oy, 48, EB.COLORS.blueFire, 4, 0.26);
-          if (Math.random() < 0.26) {
-            world.addCallout(this.x, this.y - 76, "BLUE INFERNO!", "#0c3a80", "#d4f0ff");
+            world.addRing(ox, oy, 46, EB.COLORS.blueFireCore, 3.8, 0.24);
           }
         } else {
           EB.audio.castFire(false, true);
-          const ang = this.aimAngle + (Math.random() - 0.5) * chaos;
-          const spd = 785;
+          const ang = unhinged ? this.aimAngle + (Math.random() - 0.5) * 0.1 : this.aimAngle;
+          const spd = unhinged ? 835 : 815;
           world.spawnParticle({
             type: "fire",
             blueFlame: true,
@@ -1077,9 +1551,11 @@
       } else if (elem === "earth") {
         // If Petra already has a raised Stone Wall in front of her, shove it forward!
         const dir = autoAim && opponent ? (opponent.x >= this.x ? 1 : -1) : this.facing;
+        if (charged) this.stonePoiseTimer = 0.38;
         const pushPillar = world.findPushablePillar(this, dir);
         if (pushPillar) {
           this.facing = dir;
+          this.stonePoiseTimer = 0.34;
           world.pushPillar(pushPillar, dir, charged, this);
           return;
         }
@@ -1089,6 +1565,33 @@
         if (groundRocks.length > 0) {
           this.facing = dir;
           world.kickGroundRocks(groundRocks, dir, charged, this, opponent, autoAim);
+          return;
+        }
+
+        // SEISMIC SENSE UPHEAVAL: On Tap, if Petra senses a grounded opponent at mid-range, pop a rock straight beneath their feet!
+        if (
+          !charged &&
+          this.seismicTarget &&
+          opponent &&
+          !world.isPlatformer &&
+          Math.abs(opponent.x - this.x) > 105
+        ) {
+          this.facing = dir;
+          this.earthStompAnim = 0.18;
+          this.scaleX = 1.18;
+          this.scaleY = 0.84;
+          EB.audio.earthRaise();
+          world.addRing(this.x, this.y - 4, 48, "#d8e8c8", 2.8, 0.26);
+          world.spawnRisingRock({
+            owner: this.index,
+            groundX: this.seismicTarget.x,
+            surfaceY: this.seismicTarget.y,
+            radius: 17,
+            charged: false,
+            erupting: true,
+            dir,
+            autoAim,
+          });
           return;
         }
 
@@ -1111,7 +1614,7 @@
         });
       } else if (elem === "air") {
         if (charged) {
-          // Charged Air -> Swirling Mini Cyclone!
+          // Charged Air -> Swirling Elemental Cyclone (absorbs Fire, Water, Ice, or Stone!)
           EB.audio.castAir(true);
           const dirX = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
           world.spawnParticle({
@@ -1125,32 +1628,64 @@
             damage: 9,
             knockback: 430,
             charged: true,
-            maxAge: 2.0,
+            infused: null,
+            maxAge: 2.1,
           });
           world.addRing(ox, oy, 48, EB.COLORS.air, 3, 0.28);
         } else {
-          // Tap Air -> Fast deflecting Gale Crescent!
+          // Tap Air -> Fast deflecting Gale Crescent (fires Twin Wind Blades in Sky Trance!)
           EB.audio.castAir(false);
-          const spd = 760;
-          world.spawnParticle({
-            type: "air",
-            owner: this.index,
-            x: ox,
-            y: oy,
-            vx: Math.cos(this.aimAngle) * spd,
-            vy: Math.sin(this.aimAngle) * spd,
-            radius: 21,
-            damage: 7,
-            knockback: 400,
-            rotation: this.aimAngle,
-            angVel: 0,
-          });
+          const spd = this.isSkyTrance() ? 810 : 760;
+          const offsets = this.isSkyTrance() ? [-0.11, 0.11] : [0];
+          for (const off of offsets) {
+            const ang = this.aimAngle + off;
+            world.spawnParticle({
+              type: "air",
+              owner: this.index,
+              x: ox,
+              y: oy,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              radius: this.isSkyTrance() ? 22 : 21,
+              damage: this.isSkyTrance() ? 6.5 : 7,
+              volleyChip: this.isSkyTrance() ? 3.5 : 0,
+              knockback: 400,
+              rotation: ang,
+              angVel: 0,
+            });
+          }
         }
       } else if (elem === "fan") {
+        const dirX = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
+        const hasRiposte = this.riposteTimer > 0;
+        if (hasRiposte) {
+          this.riposteTimer = 0;
+          this.parryBoostTimer = Math.max(this.parryBoostTimer, 0.65);
+        }
         if (charged) {
-          // Charged Satsuki -> Cyclone Fan Throw (spinning golden war fan + deflecting gust!)
+          // Charged Satsuki -> Jade Whirlwind Lunge (advancing spinning twin-fan dash + short golden gust crescent!)
           if (EB.audio.fanSlash) EB.audio.fanSlash(true);
-          const spd = 665;
+          this.vx = dirX * (hasRiposte ? 590 : 515);
+          this.vy = Math.min(this.vy, -125);
+          this.whirlwindAnim = 0.34;
+          world.spawnSlash({
+            owner: this.index,
+            kind: "fan_whirlwind",
+            x: this.x,
+            y: this.y - this.height * 0.52,
+            angle: this.aimAngle,
+            reach: hasRiposte ? 164 : 144,
+            arcHalf: 1.38,
+            damage: hasRiposte ? 18 : 13.5,
+            knockback: hasRiposte ? 420 : 355,
+            kbY: -265,
+            deflects: true,
+            riposte: hasRiposte,
+            pillarDamage: 14,
+            duration: 0.32,
+          });
+          // Crisp golden crescent gust forward (so Satsuki can punish at mid-range & flip elevated switches!)
+          const spd = 720;
           world.spawnParticle({
             type: "fan_blade",
             owner: this.index,
@@ -1158,39 +1693,64 @@
             y: oy,
             vx: Math.cos(this.aimAngle) * spd,
             vy: Math.sin(this.aimAngle) * spd,
-            radius: 23,
-            damage: 12.5,
-            knockback: 375,
+            radius: 19,
+            damage: hasRiposte ? 11 : 8,
+            knockback: 310,
             charged: true,
+            maxAge: 0.58,
           });
-          world.addRing(ox, oy, 44, EB.COLORS.fanGold, 3.5, 0.26);
+          world.addRing(ox, oy, 48, EB.COLORS.fanGold, 3.8, 0.26);
+          if (hasRiposte) {
+            world.addCallout(this.x, this.y - 76, "RIPOSTE!", "#1c5234", "#fff4c2");
+          }
         } else {
-          // Tap Satsuki -> Fan Slash (crisp martial arc that cuts & deflects incoming projectiles!)
-          if (EB.audio.fanSlash) EB.audio.fanSlash(false);
-          const dirX = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
-          this.vx += dirX * 185;
+          // Tap Satsuki -> 3-Beat Martial Fan Dance (Left Slash -> Right Cross -> Twin-Fan Finisher!) or Golden Riposte Cut!
+          const step = this.fanComboStep;
+          this.fanComboStep = (this.fanComboStep + 1) % 3;
+          this.fanComboResetTimer = 0.85;
+          const isFinisher = step === 2 || hasRiposte;
+          if (EB.audio.fanSlash) EB.audio.fanSlash(isFinisher);
+          this.vx += dirX * (hasRiposte ? 380 : step === 2 ? 255 : step === 1 ? 215 : 175);
           world.spawnSlash({
             owner: this.index,
             kind: "fan_slash",
+            comboStep: step,
+            riposte: hasRiposte,
             x: this.x,
             y: this.y - this.height * 0.52,
             angle: this.aimAngle,
-            reach: 128,
-            arcHalf: 0.96,
-            damage: 10.5,
-            knockback: 295,
+            reach: hasRiposte ? 158 : step === 2 ? 148 : step === 1 ? 134 : 126,
+            arcHalf: isFinisher ? 1.15 : 0.96,
+            damage: hasRiposte ? 15.5 : step === 2 ? 13 : step === 1 ? 10.5 : 9.5,
+            knockback: hasRiposte ? 395 : step === 2 ? 360 : 285,
             deflects: true,
-            pillarDamage: 10,
-            duration: 0.23,
+            pillarDamage: isFinisher ? 14 : 10,
+            duration: isFinisher ? 0.27 : 0.22,
           });
-          world.addRing(ox, oy, 34, EB.COLORS.fanGold, 2.8, 0.2);
+          if (hasRiposte) {
+            // Riposte also launches a snappy golden crescent wave!
+            world.spawnParticle({
+              type: "fan_blade",
+              owner: this.index,
+              x: ox,
+              y: oy,
+              vx: Math.cos(this.aimAngle) * 790,
+              vy: Math.sin(this.aimAngle) * 790,
+              radius: 17,
+              damage: 9.5,
+              knockback: 310,
+              maxAge: 0.55,
+            });
+            world.addCallout(this.x, this.y - 74, "RIPOSTE!", "#1c5234", "#fff4c2");
+          }
+          world.addRing(ox, oy, isFinisher ? 44 : 34, EB.COLORS.fanGold, isFinisher ? 3.6 : 2.8, 0.22);
         }
       } else if (elem === "boomerang") {
         const hasBoomerangOut = world.hasActiveBoomerang && world.hasActiveBoomerang(this.index);
         if (charged && !hasBoomerangOut) {
-          // Charged Torin -> Single Returning Boomerang (cannot spam — only 1 boomerang exists at a time!)
+          // Charged Torin -> Single Ricochet Boomerang (1 crisp wall/pillar bank-shot + Tactical Recall on Down!)
           if (EB.audio.boomerangThrow) EB.audio.boomerangThrow();
-          const spd = 795;
+          const spd = 805;
           world.spawnParticle({
             type: "boomerang",
             owner: this.index,
@@ -1204,45 +1764,77 @@
             damage: 14,
             knockback: 310,
             charged: true,
+            ricochetsLeft: 1,
+            scoredHit: false,
+            recalled: false,
             returnTime: 0.58,
           });
           world.addRing(ox, oy, 38, EB.COLORS.boomerang, 3.2, 0.24);
         } else {
-          // Tap Torin (or Charged while Boomerang is already mid-flight!) -> Dark-Iron Starsteel Sword Slash!
+          // Tap Torin (or Charged while Boomerang is mid-flight!) -> Starsteel Sword Slash (+ Starsteel Cleave after catch!)
           const heavySword = charged && hasBoomerangOut;
-          if (EB.audio.fanSlash) EB.audio.fanSlash(heavySword);
+          const hasCleave = this.cleaveBuffTimer > 0;
+          if (hasCleave) this.cleaveBuffTimer = 0;
+          const boosted = heavySword || hasCleave;
+          if (EB.audio.fanSlash) EB.audio.fanSlash(boosted);
           if (EB.audio.bladeClink) EB.audio.bladeClink();
           const dirX = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
           if (heavySword) {
-            this.vx = dirX * 485;
+            this.vx = dirX * 490;
             this.vy = Math.min(this.vy, -135);
+          } else if (hasCleave) {
+            this.vx += dirX * 335;
           } else {
             this.vx += dirX * 260;
           }
           world.spawnSlash({
             owner: this.index,
             kind: "meteor_sword",
+            cleave: hasCleave,
             x: this.x,
             y: this.y - this.height * 0.52,
             angle: this.aimAngle,
-            reach: heavySword ? 146 : 132,
-            arcHalf: heavySword ? 1.02 : 0.96,
-            damage: heavySword ? 16 : 11.5,
-            knockback: heavySword ? 365 : 300,
-            kbY: heavySword ? -260 : -235,
+            reach: hasCleave ? 162 : heavySword ? 148 : 132,
+            arcHalf: hasCleave ? 1.12 : heavySword ? 1.02 : 0.96,
+            damage: (heavySword ? 16 : 11.5) + (hasCleave ? 4.5 : 0),
+            knockback: boosted ? 385 : 300,
+            kbY: boosted ? -270 : -235,
             cutsFire: true,
-            pillarDamage: heavySword ? 18 : 12,
-            duration: heavySword ? 0.27 : 0.24,
+            pillarDamage: hasCleave ? 36 : heavySword ? 22 : 14,
+            duration: boosted ? 0.28 : 0.24,
           });
-          world.addRing(ox, oy, heavySword ? 46 : 36, EB.COLORS.meteorGlow, heavySword ? 3.6 : 2.8, 0.24);
+          if (hasCleave) {
+            world.addCallout(this.x, this.y - 74, "STARSTEEL CLEAVE!", "#e6f0ff", "#3b4668");
+          }
+          world.addRing(ox, oy, boosted ? 50 : 36, EB.COLORS.meteorGlow, boosted ? 4 : 2.8, 0.25);
         }
       } else if (elem === "dagger") {
         if (charged) {
-          // Charged Vesper -> 5-blade Pinning Volley (tight deadly spread + multi-hit chip + PINNED slow!)
+          // Charged Vesper -> Concealed Sleeve Dart (flat piercing pin arrow) + twin tight pinning stilettos!
           if (EB.audio.bladeThrow) EB.audio.bladeThrow(true);
-          for (let i = -2; i <= 2; i++) {
-            const ang = this.aimAngle + i * 0.052;
-            const spd = 865 - Math.abs(i) * 16;
+          // Central razor-fast zero-gravity Sleeve Dart (pierces light shots & pins cloaks to walls/floors!)
+          world.spawnParticle({
+            type: "dagger",
+            owner: this.index,
+            x: ox,
+            y: oy,
+            vx: Math.cos(this.aimAngle) * 990,
+            vy: Math.sin(this.aimAngle) * 990,
+            gravityScale: 0,
+            radius: 13,
+            damage: 11.5,
+            volleyChip: 5,
+            knockback: 215,
+            pins: true,
+            sleeveArrow: true,
+            pierceLight: true,
+            charged: true,
+            rotation: this.aimAngle,
+          });
+          // Flanked by 2 crisp pinning stilettos
+          for (const side of [-1, 1]) {
+            const ang = this.aimAngle + side * 0.068;
+            const spd = 885;
             world.spawnParticle({
               type: "dagger",
               owner: this.index,
@@ -1250,22 +1842,26 @@
               y: oy,
               vx: Math.cos(ang) * spd,
               vy: Math.sin(ang) * spd,
-              radius: 12,
-              damage: 10,
-              volleyChip: 5,
-              knockback: 195,
+              radius: 11.5,
+              damage: 9,
+              volleyChip: 4.5,
+              knockback: 180,
               pins: true,
               charged: true,
               rotation: ang,
             });
           }
-          world.addRing(ox, oy, 42, EB.COLORS.dagger, 3.2, 0.24);
+          world.addRing(ox, oy, 44, EB.COLORS.dagger, 3.2, 0.24);
         } else {
-          // Tap Vesper -> Stiletto Pair (2 razor-fast knives; landing both deals 15.5 crisp dmg!)
+          // Tap Vesper -> Stiletto Pair (agile mid-air hover stall + bonus crit vs pinned foes!)
           if (EB.audio.bladeThrow) EB.audio.bladeThrow(false);
+          if (!this.onGround) {
+            this.vy = Math.min(this.vy, -90);
+            this.vx -= this.facing * 65;
+          }
           for (let i = 0; i < 2; i++) {
             const ang = this.aimAngle + (i === 0 ? -0.016 : 0.016);
-            const spd = i === 0 ? 910 : 850;
+            const spd = i === 0 ? 920 : 860;
             world.spawnParticle({
               type: "dagger",
               owner: this.index,
@@ -1285,11 +1881,12 @@
       } else if (elem === "chi") {
         const dirX = Math.cos(this.aimAngle) >= 0 ? 1 : -1;
         if (charged) {
-          // Charged Juno -> Cartwheel Flurry (blazing acrobat rush + long Chi Seal!)
+          // Charged Juno -> Circus Vault Cross-Up (high arcing handspring over walls & shots into a spinning flurry!)
           if (EB.audio.fanSlash) EB.audio.fanSlash(true);
-          this.vx = dirX * 580;
-          this.vy = Math.min(this.vy, -160);
-          this.flipAnim = 0.34;
+          this.vx = dirX * 490;
+          this.vy = -445;
+          this.onGround = false;
+          this.flipAnim = 0.42;
           this.flipDir = dirX;
           world.spawnSlash({
             owner: this.index,
@@ -1297,18 +1894,18 @@
             x: this.x,
             y: this.y - this.height * 0.52,
             angle: this.aimAngle,
-            reach: 130,
-            arcHalf: 1.06,
+            reach: 136,
+            arcHalf: 1.35,
             damage: 14,
-            knockback: 340,
+            knockback: 335,
             kbY: -255,
             chiBlockDur: T.CHI_BLOCK_CHARGE_DURATION,
             pillarDamage: 9,
-            duration: 0.32,
+            duration: 0.38,
           });
-          world.addRing(ox, oy, 44, EB.COLORS.chi, 3.4, 0.26);
+          world.addRing(ox, oy, 46, EB.COLORS.chi, 3.4, 0.26);
         } else {
-          // Tap Juno -> Chi Strike (fast acrobatic somersault jab + Chi Seal!)
+          // Tap Juno -> Chi Strike (fast acrobatic somersault jab + escalating Chi Seal -> Limb Lock!)
           if (EB.audio.fanSlash) EB.audio.fanSlash(false);
           this.vx = dirX * 475;
           this.vy = Math.min(this.vy, -125);
@@ -1335,17 +1932,24 @@
     }
 
     _resolveCollisions(prevY, world, dropThroughPlatforms = false) {
+      this.wallTouchDir = 0;
       if (world && world.isPlatformer && world.resolveFighterCollisions) {
         world.resolveFighterCollisions(this, prevY, dropThroughPlatforms);
         return;
       }
-      // Side Walls (safe enclosed arena!)
-      if (this.x - this.radius < W.WALL_LEFT) {
-        this.x = W.WALL_LEFT + this.radius;
-        if (this.vx < 0) this.vx = -this.vx * 0.25;
-      } else if (this.x + this.radius > W.WALL_RIGHT) {
-        this.x = W.WALL_RIGHT - this.radius;
-        if (this.vx > 0) this.vx = -this.vx * 0.25;
+      // Side Walls (safe enclosed arena + Juno wall-kick detection!)
+      if (this.x - this.radius <= W.WALL_LEFT + 4) {
+        if (this.x - this.radius < W.WALL_LEFT) {
+          this.x = W.WALL_LEFT + this.radius;
+          if (this.vx < 0) this.vx = -this.vx * 0.25;
+        }
+        this.wallTouchDir = -1;
+      } else if (this.x + this.radius >= W.WALL_RIGHT - 4) {
+        if (this.x + this.radius > W.WALL_RIGHT) {
+          this.x = W.WALL_RIGHT - this.radius;
+          if (this.vx > 0) this.vx = -this.vx * 0.25;
+        }
+        this.wallTouchDir = 1;
       }
 
       // Ceiling (leave clean room above head when flying on Wind Glider!)
@@ -1371,12 +1975,16 @@
         }
       }
 
-      // Raised Earth Pillars (stand on top OR solid block on sides!)
+      // Raised Earth Pillars (stand on top OR solid block on sides + Juno wall-kick off Stone Walls!)
       for (const pl of world.pillars) {
         if (pl.dead || pl.h < 12) continue;
         const left = pl.x - pl.w * 0.5;
         const right = pl.x + pl.w * 0.5;
         const top = pl.groundY - pl.h;
+        if (this.x + this.radius + 5 > left && this.x - this.radius - 5 < right && this.y > top + 10 && this.y - this.height < pl.groundY) {
+          if (this.x < pl.x) this.wallTouchDir = 1;
+          else this.wallTouchDir = -1;
+        }
         if (this.x + this.radius > left && this.x - this.radius < right && this.y > top && this.y - this.height < pl.groundY) {
           if (prevY <= top + 12 && this.vy >= 0) {
             this.y = top;
@@ -1421,6 +2029,7 @@
       }
 
       this.onGround = landed;
+      if (landed) this.wallTouchDir = 0;
     }
 
     _updateScarf(dt, world) {

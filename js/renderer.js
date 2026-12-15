@@ -2044,28 +2044,36 @@
           }
         };
 
-        // Soft glowing aqua aura when empowered by standing in a water pool!
-        if (whip.empowered) {
-          strokeTapered("rgba(155, 232, 255, 0.34)", 24, 10, 0);
+        const isFireWhip = whip.kind === "fire";
+        // Soft glowing aura (aqua for empowered water, solar amber for Kenji's Flame Whip!)
+        if (whip.empowered || isFireWhip) {
+          strokeTapered(isFireWhip ? "rgba(255, 168, 56, 0.36)" : "rgba(155, 232, 255, 0.34)", 24, 10, 0);
         }
 
-        // Layer 1: Deep ocean-blue outer fluid contour
-        strokeTapered(C.waterDeep, 15, 5.2, 0);
-        // Layer 2: Rich vibrant water body
-        strokeTapered(C.water, 10.8, 3.4, 0);
-        // Layer 3: Bright sky-cyan glossy top ribbon
-        strokeTapered(C.waterLight, 4.8, 1.6, -1.6);
-        // Layer 4: Sparkling white foam highlight along leading edge
-        strokeTapered("rgba(255, 255, 255, 0.82)", 2.2, 1.1, -2.4);
+        if (isFireWhip) {
+          strokeTapered(C.fireDeep, 15.5, 5.4, 0);
+          strokeTapered(C.fire, 11.2, 3.6, 0);
+          strokeTapered(C.fireCore, 5.2, 1.8, -1.4);
+          strokeTapered("rgba(255, 252, 224, 0.88)", 2.4, 1.1, -2.0);
+        } else {
+          // Layer 1: Deep ocean-blue outer fluid contour
+          strokeTapered(C.waterDeep, 15, 5.2, 0);
+          // Layer 2: Rich vibrant water body
+          strokeTapered(C.water, 10.8, 3.4, 0);
+          // Layer 3: Bright sky-cyan glossy top ribbon
+          strokeTapered(C.waterLight, 4.8, 1.6, -1.6);
+          // Layer 4: Sparkling white foam highlight along leading edge
+          strokeTapered("rgba(255, 255, 255, 0.82)", 2.2, 1.1, -2.4);
+        }
 
-        // Trailing water beads peeling off the whipping front half
+        // Trailing droplets / ember flecks peeling off the whipping front half
         const tip = pts[pts.length - 1];
         for (const idx of [pts.length - 5, pts.length - 3]) {
           const p = pts[idx];
           if (!p) continue;
           const jitter = Math.sin(time * 28 + idx) * 6;
-          ctx.fillStyle = C.waterLight;
-          ctx.strokeStyle = C.waterDeep;
+          ctx.fillStyle = isFireWhip ? C.fireCore : C.waterLight;
+          ctx.strokeStyle = isFireWhip ? C.fireDeep : C.waterDeep;
           ctx.lineWidth = 1.4;
           ctx.beginPath();
           ctx.arc(p.x + jitter * 0.4, p.y - 7 + jitter * 0.5, 3.4 * baseScale, 0, Math.PI * 2);
@@ -2073,19 +2081,19 @@
           ctx.stroke();
         }
 
-        // Crisp aquatic whip-crack crescent splash right at the apex!
+        // Crisp whip-crack crescent flash right at the apex!
         if (t >= 0.34 && t <= 0.64) {
           const snapAlpha = 1 - Math.abs(t - 0.48) / 0.16;
           ctx.save();
           ctx.globalAlpha = Math.max(0, snapAlpha) * alpha;
           ctx.translate(tip.x, tip.y);
           ctx.rotate(whip.angle);
-          ctx.strokeStyle = "#ffffff";
+          ctx.strokeStyle = isFireWhip ? "#fff7cc" : "#ffffff";
           ctx.lineWidth = 3.5;
           ctx.beginPath();
           ctx.arc(-4, 0, 15 * baseScale, -0.95, 0.95);
           ctx.stroke();
-          ctx.strokeStyle = C.waterLight;
+          ctx.strokeStyle = isFireWhip ? C.fire : C.waterLight;
           ctx.lineWidth = 2.4;
           ctx.beginPath();
           ctx.arc(-9, 0, 11 * baseScale, -0.75, 0.75);
@@ -2219,25 +2227,51 @@
         const flicker = 1 + Math.sin(time * 28 + p.id) * 0.08;
         const r = p.radius * flicker;
         const isBlue = !!p.blueFlame;
-        // Soft outer glow (electric azure for Nova's Blue Fire, warm amber for Kenji!)
-        const glow = ctx.createRadialGradient(p.x, p.y, r * 0.2, p.x, p.y, r * 1.95);
-        glow.addColorStop(0, isBlue ? "rgba(130, 224, 255, 0.68)" : "rgba(255, 200, 75, 0.55)");
-        glow.addColorStop(1, isBlue ? "rgba(39, 153, 255, 0)" : "rgba(243, 90, 41, 0)");
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r * 1.95, 0, Math.PI * 2);
-        ctx.fill();
+        if (p.lance) {
+          // Nova's Precision Azure Lance: blazing straight piercing blue-flame spear!
+          const ang = Math.atan2(p.vy, p.vx);
+          ctx.translate(p.x, p.y);
+          ctx.rotate(ang);
+          ctx.strokeStyle = "rgba(39, 153, 255, 0.42)";
+          ctx.lineWidth = 22;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(-42, 0);
+          ctx.lineTo(18, 0);
+          ctx.stroke();
+          ctx.strokeStyle = C.blueFire;
+          ctx.lineWidth = 11;
+          ctx.beginPath();
+          ctx.moveTo(-36, 0);
+          ctx.lineTo(22, 0);
+          ctx.stroke();
+          ctx.strokeStyle = C.blueFireCore;
+          ctx.lineWidth = 4.6;
+          ctx.beginPath();
+          ctx.moveTo(-24, 0);
+          ctx.lineTo(24, 0);
+          ctx.stroke();
+        } else {
+          // Soft outer glow (electric azure for Nova's Blue Fire, warm amber for Kenji!)
+          const glow = ctx.createRadialGradient(p.x, p.y, r * 0.2, p.x, p.y, r * 1.95);
+          glow.addColorStop(0, isBlue ? "rgba(130, 224, 255, 0.68)" : "rgba(255, 200, 75, 0.55)");
+          glow.addColorStop(1, isBlue ? "rgba(39, 153, 255, 0)" : "rgba(243, 90, 41, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r * 1.95, 0, Math.PI * 2);
+          ctx.fill();
 
-        // Outer flame orb
-        ctx.fillStyle = isBlue ? C.blueFire : C.fire;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        // Blinding inner core
-        ctx.fillStyle = isBlue ? C.blueFireCore : C.fireCore;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r * 0.56, 0, Math.PI * 2);
-        ctx.fill();
+          // Outer flame orb
+          ctx.fillStyle = isBlue ? C.blueFire : C.fire;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          // Blinding inner core
+          ctx.fillStyle = isBlue ? C.blueFireCore : C.fireCore;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r * 0.56, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (p.type === "stone") {
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rotation);
@@ -2337,14 +2371,35 @@
         ctx.stroke();
       } else if (p.type === "cyclone") {
         const life = 1 - p.age / p.maxAge;
-        ctx.globalAlpha = Math.min(0.82, life * 1.1);
+        ctx.globalAlpha = Math.min(0.86, life * 1.15);
         ctx.translate(p.x, p.y);
+        // Infused Elemental Cyclone palette (Fire Whirl, Water Spout, Ice Twister, Rock Storm!)
+        const primary =
+          p.infused === "fire"
+            ? C.fire
+            : p.infused === "water"
+              ? C.water
+              : p.infused === "ice"
+                ? C.ice
+                : p.infused === "stone"
+                  ? C.earth
+                  : C.air;
+        const secondary =
+          p.infused === "fire"
+            ? C.fireCore
+            : p.infused === "water"
+              ? C.waterLight
+              : p.infused === "ice"
+                ? C.iceCore
+                : p.infused === "stone"
+                  ? C.earthLight
+                  : "#ffffff";
         for (let k = 0; k < 5; k++) {
           const yOff = 38 - k * 19;
-          const w = 16 + k * 9;
+          const w = 16 + k * 9 + (p.infused ? 3 : 0);
           const wobble = Math.sin(time * 15 + k * 1.4) * 6;
-          ctx.strokeStyle = k % 2 === 0 ? "#ffffff" : C.air;
-          ctx.lineWidth = 4 - k * 0.3;
+          ctx.strokeStyle = k % 2 === 0 ? secondary : primary;
+          ctx.lineWidth = (p.infused ? 4.6 : 4) - k * 0.3;
           ctx.lineCap = "round";
           ctx.beginPath();
           ctx.ellipse(wobble, yOff, w, 7, 0, 0.2, Math.PI * 1.65);
@@ -2386,38 +2441,61 @@
         ctx.arc(0, -1, 3.2, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.type === "dagger") {
-        // Vesper's razor-fast silver stiletto throwing knife!
+        // Vesper's razor-fast silver stiletto throwing knife OR Concealed Sleeve Arrow!
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rotation);
-        if (p.pins) {
-          ctx.strokeStyle = "rgba(242, 138, 160, 0.55)";
-          ctx.lineWidth = 4;
+        if (p.sleeveArrow) {
+          ctx.strokeStyle = "rgba(201, 56, 82, 0.65)";
+          ctx.lineWidth = 6;
           ctx.beginPath();
-          ctx.moveTo(-18, 0);
-          ctx.lineTo(14, 0);
+          ctx.moveTo(-28, 0);
+          ctx.lineTo(18, 0);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(20, 0);
+          ctx.lineTo(2, 4.5);
+          ctx.lineTo(-14, 1.5);
+          ctx.lineTo(-14, -1.5);
+          ctx.lineTo(2, -4.5);
+          ctx.closePath();
+          ctx.fillStyle = "#f2f7fc";
+          ctx.fill();
+          ctx.strokeStyle = C.ink;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = "#c93852";
+          ctx.fillRect(-19, -2.5, 7, 5);
+        } else {
+          if (p.pins || p.counterFlick) {
+            ctx.strokeStyle = p.counterFlick ? "rgba(255, 224, 232, 0.72)" : "rgba(242, 138, 160, 0.55)";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(-18, 0);
+            ctx.lineTo(14, 0);
+            ctx.stroke();
+          }
+          // Tapered steel blade
+          ctx.beginPath();
+          ctx.moveTo(14, 0);
+          ctx.lineTo(-2, 3.6);
+          ctx.lineTo(-6, 0);
+          ctx.lineTo(-2, -3.6);
+          ctx.closePath();
+          ctx.fillStyle = "#e6eef5";
+          ctx.fill();
+          ctx.strokeStyle = C.ink;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          // Dark hilt + crimson ribbon tail
+          ctx.fillStyle = "#2b242c";
+          ctx.fillRect(-11, -2, 6, 4);
+          ctx.strokeStyle = "#c93852";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-11, 0);
+          ctx.lineTo(-17, Math.sin(time * 32 + p.id) * 2.5);
           ctx.stroke();
         }
-        // Tapered steel blade
-        ctx.beginPath();
-        ctx.moveTo(14, 0);
-        ctx.lineTo(-2, 3.6);
-        ctx.lineTo(-6, 0);
-        ctx.lineTo(-2, -3.6);
-        ctx.closePath();
-        ctx.fillStyle = "#e6eef5";
-        ctx.fill();
-        ctx.strokeStyle = C.ink;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        // Dark hilt + crimson ribbon tail
-        ctx.fillStyle = "#2b242c";
-        ctx.fillRect(-11, -2, 6, 4);
-        ctx.strokeStyle = "#c93852";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(-11, 0);
-        ctx.lineTo(-17, Math.sin(time * 32 + p.id) * 2.5);
-        ctx.stroke();
       } else if (p.type === "fan_blade") {
         // Satsuki's spinning golden-emerald Jade Cyclone Fan!
         ctx.translate(p.x, p.y);
@@ -2473,6 +2551,14 @@
         ctx.save();
         ctx.globalAlpha = Math.min(1, life * 2.2);
         ctx.translate(sb.x, sb.y);
+        if (sb.isFloor) {
+          // Subtle crimson caltrop warning glint on embedded floor blades!
+          ctx.strokeStyle = "rgba(201, 56, 82, 0.55)";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, 8, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.rotate(sb.rotation);
         ctx.beginPath();
         ctx.moveTo(4, 0);
@@ -2502,43 +2588,71 @@
         ctx.rotate(s.angle);
         ctx.lineCap = "round";
 
-        if (s.kind === "fan_slash") {
-          // Crisp twin emerald-gold Jade War Fan crescent sweep!
+        if (s.kind === "fan_slash" || s.kind === "fan_whirlwind") {
+          // Crisp twin emerald-gold Jade War Fan crescent sweep (or golden Riposte / Whirlwind Lunge!)
+          const isBig = s.kind === "fan_whirlwind" || s.riposte || s.comboStep === 2;
           const sweep = -s.arcHalf + t * s.arcHalf * 2.1;
-          ctx.strokeStyle = C.fanGold;
-          ctx.lineWidth = 11 * (1 - t * 0.4);
+          ctx.strokeStyle = s.riposte ? "#ffe26a" : C.fanGold;
+          ctx.lineWidth = (isBig ? 14 : 11) * (1 - t * 0.4);
           ctx.beginPath();
-          ctx.arc(0, 0, s.reach * 0.82, Math.max(-s.arcHalf, sweep - 1.15), Math.min(s.arcHalf, sweep));
+          ctx.arc(0, 0, s.reach * 0.82, Math.max(-s.arcHalf, sweep - 1.25), Math.min(s.arcHalf, sweep));
           ctx.stroke();
 
           ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 4.5 * (1 - t * 0.35);
+          ctx.lineWidth = (isBig ? 5.6 : 4.5) * (1 - t * 0.35);
           ctx.beginPath();
-          ctx.arc(0, 0, s.reach * 0.88, Math.max(-s.arcHalf, sweep - 0.95), Math.min(s.arcHalf, sweep));
+          ctx.arc(0, 0, s.reach * 0.88, Math.max(-s.arcHalf, sweep - 1.0), Math.min(s.arcHalf, sweep));
           ctx.stroke();
 
           ctx.strokeStyle = C.fan;
-          ctx.lineWidth = 4;
+          ctx.lineWidth = isBig ? 5.2 : 4;
           ctx.beginPath();
-          ctx.arc(0, 0, s.reach * 0.66, Math.max(-s.arcHalf, sweep - 0.95), Math.min(s.arcHalf, sweep));
+          ctx.arc(0, 0, s.reach * 0.66, Math.max(-s.arcHalf, sweep - 1.0), Math.min(s.arcHalf, sweep));
+          ctx.stroke();
+          if (s.kind === "fan_whirlwind") {
+            ctx.strokeStyle = "rgba(255, 240, 175, 0.78)";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, 0, 48, time * 24, time * 24 + Math.PI * 1.4);
+            ctx.stroke();
+          }
+        } else if (s.kind === "fire_dagger") {
+          // Kenji's blazing Twin Fire Daggers / Low Flame Sweep!
+          const sweep = -s.arcHalf + t * s.arcHalf * 2.2;
+          ctx.strokeStyle = C.fire;
+          ctx.lineWidth = 14 * (1 - t * 0.35);
+          ctx.beginPath();
+          ctx.arc(0, 0, s.reach * 0.78, Math.max(-s.arcHalf, sweep - 1.2), Math.min(s.arcHalf, sweep));
+          ctx.stroke();
+
+          ctx.strokeStyle = C.fireCore;
+          ctx.lineWidth = 6.5 * (1 - t * 0.3);
+          ctx.beginPath();
+          ctx.arc(0, 0, s.reach * 0.86, Math.max(-s.arcHalf, sweep - 0.95), Math.min(s.arcHalf, sweep));
+          ctx.stroke();
+
+          ctx.strokeStyle = "#fffbe0";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, s.reach * 0.9, Math.max(-s.arcHalf, sweep - 0.75), Math.min(s.arcHalf, sweep));
           ctx.stroke();
         } else if (s.kind === "meteor_sword") {
-          // Bold dark-iron & glowing starlight Meteor Sword wave!
+          // Bold dark-iron & glowing starlight Starsteel Sword wave (extra radiant on Starsteel Cleave!)
           const sweep = -s.arcHalf + t * s.arcHalf * 2.2;
-          ctx.strokeStyle = "rgba(67, 76, 107, 0.82)";
-          ctx.lineWidth = 15 * (1 - t * 0.35);
+          ctx.strokeStyle = s.cleave ? "rgba(92, 134, 212, 0.9)" : "rgba(67, 76, 107, 0.82)";
+          ctx.lineWidth = (s.cleave ? 19 : 15) * (1 - t * 0.35);
           ctx.beginPath();
           ctx.arc(0, 0, s.reach * 0.82, Math.max(-s.arcHalf, sweep - 1.3), Math.min(s.arcHalf, sweep));
           ctx.stroke();
 
-          ctx.strokeStyle = C.meteorGlow;
-          ctx.lineWidth = 7 * (1 - t * 0.3);
+          ctx.strokeStyle = s.cleave ? "#d8ecff" : C.meteorGlow;
+          ctx.lineWidth = (s.cleave ? 9 : 7) * (1 - t * 0.3);
           ctx.beginPath();
           ctx.arc(0, 0, s.reach * 0.88, Math.max(-s.arcHalf, sweep - 1.1), Math.min(s.arcHalf, sweep));
           ctx.stroke();
 
           ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 3;
+          ctx.lineWidth = s.cleave ? 4.2 : 3;
           ctx.beginPath();
           ctx.arc(0, 0, s.reach * 0.92, Math.max(-s.arcHalf, sweep - 0.85), Math.min(s.arcHalf, sweep));
           ctx.stroke();
@@ -2645,23 +2759,85 @@
       // 4. Flowing Character-Specific Hair / Cape / Sash Trail
       this._drawFlowingTrail(ctx, f);
 
-      // 4b. Zephyr's iconic spinning Air Scooter orb beneath his feet on normal double-jump (hidden while gliding!)
-      if (cfg.id === "air" && !f.onGround && f.jumpsLeft === 0 && !f.shielding && !(f.gliderOpen > 0.15)) {
+      // 4b. Zephyr's iconic spinning Air Scooter orb (both during Ground Sprint AND mid-air double-jump!)
+      const showScooter =
+        cfg.id === "air" &&
+        !f.shielding &&
+        !(f.gliderOpen > 0.15) &&
+        (f.airScooterActive || (!f.onGround && f.jumpsLeft === 0));
+      if (showScooter) {
         ctx.save();
-        ctx.translate(f.x, f.y - 4);
-        ctx.fillStyle = "rgba(235, 252, 255, 0.72)";
+        ctx.translate(f.x, f.y - (f.airScooterActive ? 10 : 4));
+        ctx.fillStyle = "rgba(235, 252, 255, 0.78)";
         ctx.strokeStyle = C.air;
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(0, 0, 15, 0, Math.PI * 2);
+        ctx.arc(0, 0, f.airScooterActive ? 16 : 15, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        const spin = f.animTime * 16;
+        const spin = f.animTime * (f.airScooterActive ? 22 : 16);
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(0, 0, 9.5, spin, spin + Math.PI * 1.15);
+        ctx.arc(0, 0, 10, spin, spin + Math.PI * 1.15);
         ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.2, -spin * 1.2, -spin * 1.2 + Math.PI * 0.9);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4b-2. Kenji & Nova's Flame-Jet Double-Jump Boot Thrusters!
+      if ((cfg.id === "fire" || cfg.id === "bluefire") && f.fireJetAnim > 0) {
+        const isBlue = cfg.id === "bluefire";
+        const jt = f.fireJetAnim / 0.26;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, jt * 1.2);
+        for (const ox of [-9, 9]) {
+          ctx.fillStyle = isBlue ? C.blueFire : C.fire;
+          ctx.beginPath();
+          ctx.moveTo(f.x + ox - 5, f.y - 2);
+          ctx.lineTo(f.x + ox + 5, f.y - 2);
+          ctx.lineTo(f.x + ox - f.vx * 0.02, f.y + 28 * jt + 10);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = isBlue ? C.blueFireCore : C.fireCore;
+          ctx.beginPath();
+          ctx.moveTo(f.x + ox - 2.5, f.y - 2);
+          ctx.lineTo(f.x + ox + 2.5, f.y - 2);
+          ctx.lineTo(f.x + ox - f.vx * 0.015, f.y + 16 * jt + 6);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 4b-3. Petra's Seismic Sense Target Ripple (drawn beneath a grounded opponent she senses!)
+      if (cfg.id === "earth" && f.seismicTarget) {
+        const st = f.seismicTarget;
+        const pulse = (f.animTime * 1.8) % 1;
+        ctx.save();
+        ctx.globalAlpha = (1 - pulse) * 0.65;
+        ctx.strokeStyle = "#b9e0a6";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(st.x, st.y - 2, 16 + pulse * 26, 4.5 + pulse * 5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4b-4. Petra's Aerial Seismic Slam plunge speed lines!
+      if (cfg.id === "earth" && f.stompDiving) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(210, 232, 190, 0.75)";
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = "round";
+        for (const dx of [-18, 0, 18]) {
+          ctx.beginPath();
+          ctx.moveTo(f.x + dx, f.y - 54);
+          ctx.lineTo(f.x + dx, f.y - 84);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
@@ -2671,23 +2847,28 @@
       }
 
       // 4d. Maren's pressurized spiraling Water Jet stream & Tank Gauge!
-      if (cfg.id === "water" && ((f.waterJetVisual || 0) > 0.04 || f.waterJetFuel < T.WATER_JET_MAX_FUEL - 0.02)) {
+      const jetCap = f.waterJetMaxFuel || T.WATER_JET_MAX_FUEL;
+      if (cfg.id === "water" && ((f.waterJetVisual || 0) > 0.04 || f.waterJetFuel < jetCap - 0.02)) {
         this._drawWaterJet(ctx, f, options.world);
       }
 
-      // 5. Bespoke Elemental Elemental & Martial Character Sprite
+      // 5. Bespoke Elemental & Martial Character Sprite
       ctx.save();
-      const medLift = f.meditating ? -8 - Math.sin(f.animTime * 4.2) * 3.5 : 0;
+      const medLift = f.meditating ? -8 - Math.sin(f.animTime * 4.2) * 3.5 : f.airScooterActive ? -11 : 0;
       ctx.translate(f.x, f.y + medLift);
       if (f.gliderOpen > 0.05) {
         ctx.rotate(f.gliderTilt * 0.45);
       }
       if (f.flipAnim > 0) {
-        // Juno's joyful acrobatic cartwheel / somersault flip!
-        const flipProg = 1 - Math.min(1, f.flipAnim / 0.28);
+        // Juno's joyful acrobatic cartwheel / somersault flip (or Judo Throw tumble)!
+        const flipProg = 1 - Math.min(1, f.flipAnim / 0.34);
         ctx.translate(0, -28);
         ctx.rotate((f.flipDir || f.facing) * flipProg * Math.PI * 2);
         ctx.translate(0, 28);
+      } else if (f.whirlwindAnim > 0 || f.flameSweepAnim > 0) {
+        // Satsuki's Whirlwind Lunge & Kenji's low Flame Sweep spin!
+        const spinT = f.whirlwindAnim > 0 ? f.whirlwindAnim / 0.34 : f.flameSweepAnim / 0.3;
+        ctx.scale(Math.cos(spinT * Math.PI * 4) >= 0 ? 1 : -1, 1);
       }
       ctx.scale(f.scaleX * (f.shielding ? 1.04 : 1), f.scaleY * (f.shielding ? 0.94 : 1));
 
@@ -2765,10 +2946,10 @@
           ctx.lineTo(22, 1.5);
           ctx.lineTo(-4, 2.5);
           ctx.closePath();
-          ctx.fillStyle = C.meteor;
+          ctx.fillStyle = f.cleaveBuffTimer > 0 ? "#7cb4ff" : C.meteor;
           ctx.fill();
-          ctx.strokeStyle = C.meteorGlow;
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = f.cleaveBuffTimer > 0 ? "#ffffff" : C.meteorGlow;
+          ctx.lineWidth = f.cleaveBuffTimer > 0 ? 2.4 : 1.6;
           ctx.stroke();
         }
         ctx.restore();
@@ -2824,22 +3005,48 @@
         this._drawAirGlider(ctx, f);
       }
 
-      // 5a-2. Status visual cues: CHI SEALED, PINNED, or PARRY BOOST!
-      if (f.chiBlockedTimer > 0) {
+      // 5a-2. Status & Buff visual cues: CHI SEALED, LIMB LOCK, FROZEN, CLOAK PINNED, RIPOSTE, REDIRECT, UNHINGED, HEAL!
+      if (f.chiBlockedTimer > 0 || f.limbLockTimer > 0) {
         ctx.save();
-        ctx.strokeStyle = C.chi;
-        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = f.limbLockTimer > 0 ? "#a82452" : C.chi;
+        ctx.lineWidth = f.limbLockTimer > 0 ? 3.2 : 2.6;
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
         ctx.arc(f.x, f.y - 32, 33, f.animTime * 3, f.animTime * 3 + Math.PI * 2);
         ctx.stroke();
+        if (f.limbLockTimer > 0) {
+          ctx.strokeStyle = C.chiLight;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y - 32, 26, -f.animTime * 5, -f.animTime * 5 + Math.PI * 1.5);
+          ctx.stroke();
+        }
         ctx.restore();
       }
-      if (f.pinnedTimer > 0) {
+      if (f.frozenTimer > 0) {
+        // Maren's Flash-Freeze translucent Ice Block encasing target's feet!
+        ctx.save();
+        ctx.fillStyle = "rgba(130, 224, 255, 0.52)";
+        ctx.strokeStyle = C.iceCore;
+        ctx.lineWidth = 2.4;
+        this._roundRect(ctx, f.x - 24, f.y - 26, 48, 28, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(f.x - 14, f.y - 22);
+        ctx.lineTo(f.x - 4, f.y - 6);
+        ctx.moveTo(f.x + 8, f.y - 20);
+        ctx.lineTo(f.x + 15, f.y - 8);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (f.pinnedTimer > 0 || f.rootedTimer > 0) {
         ctx.save();
         for (const side of [-1, 1]) {
           ctx.save();
-          ctx.translate(f.x + side * 17, f.y - 8);
+          ctx.translate(f.x + side * (f.rootedTimer > 0 ? 19 : 17), f.y - (f.rootedTimer > 0 ? 10 : 8));
           ctx.rotate(side * 0.65);
           ctx.fillStyle = "#e6eef5";
           ctx.strokeStyle = C.ink;
@@ -2855,15 +3062,84 @@
           ctx.fillRect(-2.5, -10, 5, 5);
           ctx.restore();
         }
+        if (f.rootedTimer > 0) {
+          ctx.strokeStyle = "rgba(201, 56, 82, 0.72)";
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.ellipse(f.x, f.y - 2, 26, 6, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.restore();
       }
-      if (f.parryBoostTimer > 0) {
+      if (f.parryBoostTimer > 0 || f.riposteTimer > 0) {
         ctx.save();
-        ctx.globalAlpha = 0.55;
-        ctx.strokeStyle = C.fanGold;
-        ctx.lineWidth = 2.6;
+        ctx.globalAlpha = f.riposteTimer > 0 ? 0.85 : 0.55;
+        ctx.strokeStyle = f.riposteTimer > 0 ? "#ffe26a" : C.fanGold;
+        ctx.lineWidth = f.riposteTimer > 0 ? 3.4 : 2.6;
         ctx.beginPath();
-        ctx.arc(f.x, f.y - 32, 35, -f.animTime * 7, -f.animTime * 7 + Math.PI * 1.1);
+        ctx.arc(f.x, f.y - 32, 36, -f.animTime * 8, -f.animTime * 8 + Math.PI * 1.25);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (f.redirectTimer > 0) {
+        // Kenji's golden-electric Energy Redirection Stance spiral!
+        ctx.save();
+        ctx.strokeStyle = C.fireCore;
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y - 32, 38, f.animTime * 14, f.animTime * 14 + Math.PI * 1.15);
+        ctx.stroke();
+        ctx.strokeStyle = C.lightningCore;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y - 32, 30, -f.animTime * 16, -f.animTime * 16 + Math.PI * 0.9);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (f.waterHealing) {
+        // Maren's glowing Healing Waters sanctuary aura!
+        ctx.save();
+        const hGlow = ctx.createRadialGradient(f.x, f.y - 28, 6, f.x, f.y - 28, 46);
+        hGlow.addColorStop(0, "rgba(175, 255, 236, 0.42)");
+        hGlow.addColorStop(1, "rgba(95, 224, 240, 0)");
+        ctx.fillStyle = hGlow;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y - 28, 46, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#b8fff0";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(f.x, f.y - 3, 28 + Math.sin(f.animTime * 6) * 4, 7, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (f.stonePoiseTimer > 0) {
+        // Petra's Stone-Armor Poise subtle hexagonal sheen!
+        ctx.save();
+        ctx.strokeStyle = "rgba(216, 232, 200, 0.72)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 - Math.PI * 0.5;
+          const px = f.x + Math.cos(a) * 36;
+          const py = f.y - 32 + Math.sin(a) * 36;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (cfg.id === "bluefire" && f.hp < f.maxHp * T.NOVA_UNHINGED_RATIO) {
+        // Nova's wild crackling Unhinged blue-electric crown halo!
+        ctx.save();
+        ctx.globalAlpha = 0.65 + Math.sin(f.animTime * 18) * 0.2;
+        ctx.strokeStyle = C.lightning;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y - 36, 38, f.animTime * 11, f.animTime * 11 + Math.PI * 0.65);
+        ctx.moveTo(f.x + Math.cos(f.animTime * 11 + Math.PI) * 38, f.y - 36 + Math.sin(f.animTime * 11 + Math.PI) * 38);
+        ctx.arc(f.x, f.y - 36, 38, f.animTime * 11 + Math.PI, f.animTime * 11 + Math.PI * 1.65);
         ctx.stroke();
         ctx.restore();
       }
@@ -2934,7 +3210,8 @@
 
     _drawWaterJet(ctx, f, world) {
       const open = Math.max(0, Math.min(1, f.waterJetVisual || 0));
-      const pct = Math.max(0, Math.min(1, (f.waterJetFuel != null ? f.waterJetFuel : T.WATER_JET_MAX_FUEL) / T.WATER_JET_MAX_FUEL));
+      const maxFuel = f.waterJetMaxFuel || T.WATER_JET_MAX_FUEL;
+      const pct = Math.max(0, Math.min(1, (f.waterJetFuel != null ? f.waterJetFuel : maxFuel) / maxFuel));
 
       if (open > 0.04) {
         // Estimate distance straight down to nearest solid surface for crisp foam splash!
@@ -3093,6 +3370,21 @@
       ctx.beginPath();
       ctx.arc(cx, cy, 37, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct);
       ctx.stroke();
+
+      // Delicate 4-element orbiting motes encircling Zephyr in Sky Trance!
+      const moteColors = [C.water, C.earthMoss, C.fire, C.air];
+      for (let m = 0; m < 4; m++) {
+        const a = spin * 0.85 + (m * Math.PI) / 2;
+        const mx = cx + Math.cos(a) * 46;
+        const my = cy + Math.sin(a) * 26;
+        ctx.fillStyle = moteColors[m];
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -3273,6 +3565,31 @@
         ctx.moveTo(Math.cos(spin + Math.PI) * (r - 6), Math.sin(spin + Math.PI) * (r - 6));
         ctx.arc(0, 0, r - 6, spin + Math.PI, spin + Math.PI * 1.65);
         ctx.stroke();
+
+        // Octopus Form swirling tendrils when shielding near/in water!
+        if (f.octopusActive) {
+          ctx.lineCap = "round";
+          for (let k = 0; k < 6; k++) {
+            const baseA = (k / 6) * Math.PI * 2 + Math.sin(f.animTime * 4 + k) * 0.16;
+            const wag = Math.sin(f.animTime * 9 + k * 1.5) * 9;
+            const x1 = Math.cos(baseA) * (r - 2);
+            const y1 = Math.sin(baseA) * (r - 2);
+            const midA = baseA + wag * 0.025;
+            const xm = Math.cos(midA) * (r + 14);
+            const ym = Math.sin(midA) * (r + 14);
+            const xt = Math.cos(baseA - wag * 0.02) * (r + 25);
+            const yt = Math.sin(baseA - wag * 0.02) * (r + 25);
+            ctx.strokeStyle = C.water;
+            ctx.lineWidth = 5.4;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.quadraticCurveTo(xm, ym, xt, yt);
+            ctx.stroke();
+            ctx.strokeStyle = C.waterLight;
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+          }
+        }
       } else if (id === "fire") {
         // Kenji: Blazing amber-crimson protective flame ring!
         ctx.fillStyle = flashed ? "rgba(255, 238, 175, 0.45)" : "rgba(243, 110, 45, 0.2)";

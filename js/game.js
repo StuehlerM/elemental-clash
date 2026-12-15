@@ -964,11 +964,11 @@
 
     _updateControlsBar(c1, c2) {
       const isAdv = this.mode === "adventure";
-      const allowJet = isAdv || this.mode === "sandbox";
-      const p1Jet = allowJet && c1 && c1.id === "water";
-      const p2Jet = allowJet && c2 && c2.id === "water";
+      const p1Jet = c1 && c1.id === "water";
+      const p2Jet = c2 && c2.id === "water";
+      const jetLabel = isAdv || this.mode === "sandbox" ? "Jump / Hold Jet" : "Jump / Hold Spout";
 
-      this.el.ctrlP1Jump.innerHTML = p1Jet ? `<kbd>W</kbd> Jump / Hold Jet` : `<kbd>W</kbd> Jump`;
+      this.el.ctrlP1Jump.innerHTML = p1Jet ? `<kbd>W</kbd> ${jetLabel}` : `<kbd>W</kbd> Jump`;
       this.el.ctrlP1Alt.innerHTML = c1 && c1.altIsAttack
         ? `<kbd>S</kbd> ${c1.altName}`
         : c1 && c1.id === "air"
@@ -979,7 +979,7 @@
         : `<kbd>Space</kbd> Tap / Hold Attack`;
 
       if (c2) {
-        this.el.ctrlP2Jump.innerHTML = p2Jet ? `<kbd>↑</kbd> Jump / Hold Jet` : `<kbd>↑</kbd> Jump`;
+        this.el.ctrlP2Jump.innerHTML = p2Jet ? `<kbd>↑</kbd> ${jetLabel}` : `<kbd>↑</kbd> Jump`;
         this.el.ctrlP2Alt.innerHTML = c2.altIsAttack ? `<kbd>↓</kbd> ${c2.altName}` : `<kbd>↓</kbd> ${c2.altName}`;
         this.el.ctrlP2Bend.innerHTML = `<kbd>Enter</kbd> Tap / Hold Attack`;
       }
@@ -1032,16 +1032,18 @@
       this.el.hudP1Avatar.style.background = c1.bg;
       EB.renderPortrait(this.el.hudP1Avatar.querySelector("canvas"), c1);
       this.el.hudP1Name.textContent = c1.name;
-      this.el.hudP1Alt.innerHTML = `${ico(c1.altIsAttack ? "lightning" : "shield")} S: ${c1.altName}`;
+      const p1AltIcon = c1.id === "bluefire" ? "lightning" : c1.id === "fire" ? "fire" : "shield";
+      this.el.hudP1Alt.innerHTML = `${ico(p1AltIcon)} S: ${c1.altName}`;
 
       this.el.hudP2Avatar.innerHTML = `<canvas width="96" height="96"></canvas>`;
       this.el.hudP2Avatar.style.background = c2.bg;
       EB.renderPortrait(this.el.hudP2Avatar.querySelector("canvas"), c2);
       this.el.hudP2Name.textContent = c2.name;
       this.el.hudP2Tag.textContent = this._isP2Bot() ? "AI" : "P2";
+      const p2AltIcon = c2.id === "bluefire" ? "lightning" : c2.id === "fire" ? "fire" : "shield";
       this.el.hudP2Alt.innerHTML = this._isP2Bot()
         ? `${ico("mode-ai")} ${EB.AI_LEVELS[this.aiLevelIdx].label}`
-        : `${ico(c2.altIsAttack ? "lightning" : "shield")} ↓: ${c2.altName}`;
+        : `${ico(p2AltIcon)} ↓: ${c2.altName}`;
 
       this.el.controlsP2Group.classList.toggle("hidden", this._isP2Bot());
       this._updateControlsBar(c1, c2);
@@ -1076,15 +1078,15 @@
       this.el.platCourseName.textContent = `${course.name} · ${course.difficulty || "Course"}`;
       this.el.platProgressPip.innerHTML = ico(c1.icon);
       const tipByChar = {
-        water: [ "water-jet", "Hold W mid-air: Water Jet Flight! Refill in water pools · Whip quenches flames" ],
-        air: [ "trance", "Hold S on ground to meditate into Sky Trance Glider Flight!" ],
-        earth: [ "earth", "Press S for Stone Wall steps · Kick boulders to hit crystal switches!" ],
-        fire: [ "lightning", "Press S for Lightning Bolt · Melt Ice Barriers for bonus coins!" ],
-        bluefire: [ "bluefire", "Press S for chaotic Twin Storm Lightning · Blue Fire melts Ice Barriers!" ],
-        boomerang: [ "boomerang", "Hold Space: throw your single Boomerang for distant coins & switches · Tap: Starsteel Sword!" ],
-        chi: [ "chi", "Triple-Jump Parkour! Tap W 3 times for agile leaps!" ],
-        fan: [ "fan", "Fan Slash deflects hazard fireballs right back!" ],
-        dagger: [ "dagger", "Rapid Stilettos snipe crystal drawbridge switches from afar!" ],
+        water: [ "water-jet", "Hold W mid-air: Water Jet Flight! Hold S in water to heal · Whip quenches flames" ],
+        air: [ "trance", "Sprint for Air Scooter! Hold S on ground to meditate into Sky Trance Glider Flight!" ],
+        earth: [ "earth", "Press S for Stone Walls or mid-air Seismic Slam · Kick boulders at crystal switches!" ],
+        fire: [ "fire", "Press S for Flame Sweep & Redirect · Hold Space for Flame Whip · Double-jump Flame Jet!" ],
+        bluefire: [ "bluefire", "Press S for Storm Lightning · Hold Space for Azure Lance (<45% HP: Unhinged Inferno)!" ],
+        boomerang: [ "boomerang", "Hold Space: Ricochet Boomerang · Tap S mid-flight to snap-recall it!" ],
+        chi: [ "chi", "Triple-Jump & Wall-Kick Parkour! Hold Space for Circus Vault leaps!" ],
+        fan: [ "fan", "3-Hit Fan Dance & Whirlwind Lunge deflect hazard fireballs right back!" ],
+        dagger: [ "dagger", "Rapid Stilettos & Concealed Sleeve Dart snipe crystal switches from afar!" ],
       };
       const tip = tipByChar[c1.id] || ["flag", "Reach the Goal Flagpole & collect Spirit Coins!"];
       this.el.platTip.innerHTML = `${ico(tip[0])}<span>${tip[1]}</span>`;

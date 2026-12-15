@@ -125,12 +125,16 @@
 
         if (threat && Math.random() < this.level.dodgeChance) {
           this.meditateHold = 0;
-          const noShield = self.config.id === "fire" || self.config.id === "bluefire";
-          if (!noShield && self.shieldEnergy > 0.45 && Math.random() < 0.62) {
+          const isKenji = self.config.id === "fire";
+          const isNova = self.config.id === "bluefire";
+          if (isKenji && (self.lightningCooldown || 0) <= 0 && self.chi >= EB.FIGHTER_TUNING.KENJI_SWEEP_CHI_COST && Math.random() < 0.52) {
+            // AI Kenji uses Flame Sweep & Redirect stance to catch incoming lightning or shots!
+            this.lightningTap = true;
+          } else if (!isKenji && !isNova && self.shieldEnergy > 0.45 && Math.random() < 0.62) {
             this.shieldTimer = 0.38;
           } else if (this.jumpCooldown <= 0) {
             pressUp = true;
-            this.jumpCooldown = noShield ? 0.36 : 0.55;
+            this.jumpCooldown = isKenji || isNova ? 0.36 : 0.55;
           }
         } else if (
           !threat &&
@@ -144,6 +148,35 @@
         ) {
           // Playful occasional meditation into Sky Trance when safely spaced!
           this.meditateHold = 1.5;
+        } else if (
+          !threat &&
+          self.config.id === "water" &&
+          self.onGround &&
+          self.inWater &&
+          self.hp < self.maxHp * 0.78 &&
+          dist > 280 &&
+          Math.random() < 0.22
+        ) {
+          // AI Maren channels Healing Waters briefly when safely standing in a pool!
+          this.shieldTimer = 0.9;
+        } else if (
+          self.config.id === "earth" &&
+          !self.onGround &&
+          self.vy > 0 &&
+          dist < 130 &&
+          opponent.y > self.y + 40 &&
+          Math.random() < 0.35
+        ) {
+          // AI Petra uses Aerial Seismic Slam when falling over an opponent!
+          this.lightningTap = true;
+        } else if (
+          self.config.id === "boomerang" &&
+          world.hasActiveBoomerang &&
+          world.hasActiveBoomerang(self.index) &&
+          Math.random() < 0.25
+        ) {
+          // AI Torin occasionally whistle-recalls his boomerang!
+          this.lightningTap = true;
         }
 
         if (inTrance) {
@@ -160,11 +193,13 @@
               ? 135
               : id === "boomerang"
                 ? 145
-                : id === "water"
-                  ? Math.min(this.level.preferredDist, 220)
-                  : id === "dagger"
-                    ? Math.max(this.level.preferredDist, 320)
-                    : this.level.preferredDist;
+                : id === "fire"
+                  ? Math.min(this.level.preferredDist, 205)
+                  : id === "water"
+                    ? Math.min(this.level.preferredDist, 220)
+                    : id === "dagger"
+                      ? Math.max(this.level.preferredDist, 320)
+                      : this.level.preferredDist;
         const farBand = isMelee ? 40 : 90;
         const closeBand = isMelee ? 60 : 105;
         if (self.x < W.WALL_LEFT + 115) {
@@ -188,25 +223,27 @@
           this.jumpCooldown = id === "bluefire" ? 0.65 : 0.9;
         }
 
-        // 3. Decide to Attack (or fire Kenji/Nova's Down-button Lightning Bolt!)
+        // 3. Decide to Attack (or use Kenji's Flame Sweep / Nova's Storm Lightning!)
         const sandboxSlow = isSandbox ? 1.45 : 1.0;
         const T = EB.FIGHTER_TUNING;
         const dyAbs = Math.abs(opponent.y - self.y);
-        const isFireLightning = id === "fire" || id === "bluefire";
-        const lightChi = id === "bluefire" ? T.NOVA_LIGHTNING_CHI_COST : T.LIGHTNING_CHI_COST;
-        const lightProb = id === "bluefire" ? 0.62 : 0.48;
+        const isKenji = id === "fire";
+        const isNova = id === "bluefire";
+        const downChi = isNova ? T.NOVA_LIGHTNING_CHI_COST : T.KENJI_SWEEP_CHI_COST;
+        const downRange = isNova ? 500 : 210;
+        const downProb = isNova ? 0.62 : 0.42;
         if (
-          isFireLightning &&
+          (isKenji || isNova) &&
           !this.holdingBend &&
           this.attackWait <= 0 &&
           (self.lightningCooldown || 0) <= 0 &&
-          self.chi >= lightChi &&
-          dist < 495 &&
-          dyAbs < 195 &&
-          Math.random() < lightProb
+          self.chi >= downChi &&
+          dist < downRange &&
+          dyAbs < (isNova ? 195 : 95) &&
+          Math.random() < downProb
         ) {
           this.lightningTap = true;
-          this.attackWait = (id === "bluefire" ? 0.38 : 0.5) * this.level.attackCooldownMult * sandboxSlow;
+          this.attackWait = (isNova ? 0.38 : 0.55) * this.level.attackCooldownMult * sandboxSlow;
         } else if (!this.holdingBend && this.attackWait <= 0 && self.bendCooldown <= 0 && self.chi >= T.CHI_TAP_COST) {
           const boomFree = id === "boomerang" && !(world.hasActiveBoomerang && world.hasActiveBoomerang(self.index));
           const chargeProb = boomFree && dist > 165 ? Math.max(this.level.chargeChance, 0.65) : this.level.chargeChance;

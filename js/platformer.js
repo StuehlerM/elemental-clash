@@ -615,13 +615,19 @@
         return;
       }
 
-      // Course horizontal boundaries
-      if (f.x - f.radius < W.WALL_LEFT) {
-        f.x = W.WALL_LEFT + f.radius;
-        if (f.vx < 0) f.vx = 0;
-      } else if (f.x + f.radius > this.worldRight) {
-        f.x = this.worldRight - f.radius;
-        if (f.vx > 0) f.vx = 0;
+      // Course horizontal boundaries + Juno wall-kick detection
+      if (f.x - f.radius <= W.WALL_LEFT + 4) {
+        if (f.x - f.radius < W.WALL_LEFT) {
+          f.x = W.WALL_LEFT + f.radius;
+          if (f.vx < 0) f.vx = 0;
+        }
+        f.wallTouchDir = -1;
+      } else if (f.x + f.radius >= this.worldRight - 4) {
+        if (f.x + f.radius > this.worldRight) {
+          f.x = this.worldRight - f.radius;
+          if (f.vx > 0) f.vx = 0;
+        }
+        f.wallTouchDir = 1;
       }
 
       // Ceiling
@@ -633,12 +639,16 @@
 
       let landed = false;
 
-      // 1. Solid blocks (ground islands + unmelted ice walls!)
+      // 1. Solid blocks (ground islands + unmelted ice walls + Juno wall-kick sides!)
       const solidList = [...this.solids];
       for (const iw of this.iceWalls) {
         if (!iw.melted) solidList.push(iw);
       }
       for (const b of solidList) {
+        if (f.x + f.radius + 5 > b.x && f.x - f.radius - 5 < b.x + b.w && f.y > b.y + 12 && f.y - f.height < b.y + b.h) {
+          if (f.x < b.x + b.w * 0.5) f.wallTouchDir = 1;
+          else f.wallTouchDir = -1;
+        }
         if (f.x + f.radius > b.x && f.x - f.radius < b.x + b.w && f.y > b.y && f.y - f.height < b.y + b.h) {
           if (prevY <= b.y + 14 && f.vy >= 0) {
             f.y = b.y;
@@ -721,12 +731,16 @@
         }
       }
 
-      // 4. Petra's Raised Stone Walls (use as stepping blocks or shield against boulders!)
+      // 4. Petra's Raised Stone Walls (use as stepping blocks, shield, or Juno wall-kick!)
       for (const pl of this.pillars) {
         if (pl.dead || pl.h < 12) continue;
         const left = pl.x - pl.w * 0.5;
         const right = pl.x + pl.w * 0.5;
         const top = pl.groundY - pl.h;
+        if (f.x + f.radius + 5 > left && f.x - f.radius - 5 < right && f.y > top + 10 && f.y - f.height < pl.groundY) {
+          if (f.x < pl.x) f.wallTouchDir = 1;
+          else f.wallTouchDir = -1;
+        }
         if (f.x + f.radius > left && f.x - f.radius < right && f.y > top && f.y - f.height < pl.groundY) {
           if (prevY <= top + 14 && f.vy >= 0) {
             f.y = top;
@@ -743,6 +757,7 @@
       }
 
       f.onGround = landed;
+      if (landed) f.wallTouchDir = 0;
     }
 
     // Override projectile world collision so projectiles collide against scrolling course solids/walls!
@@ -790,7 +805,7 @@
               p.dead = true;
               this.spawnPuddle(p.x, s.y, 40, "water", p.owner);
             } else if (p.type === "dagger") {
-              this.spawnStuckBlade(p.x, s.y - 2, p.rotation, null, p.pins);
+              this.spawnStuckBlade(p.x, s.y - 2, p.rotation, null, p.pins, p.owner, true);
               p.dead = true;
             } else if (p.type === "fire" || p.type === "air" || p.type === "fan_blade") {
               p.dead = true;
@@ -800,11 +815,21 @@
             }
           } else {
             if (p.type === "boomerang") {
-              p.vx = -p.vx * 0.7;
-              p.returning = true;
-              p.hitMap = {};
+              if (!p.returning && (p.ricochetsLeft || 0) > 0) {
+                p.ricochetsLeft--;
+                p.vx = -p.vx * 1.04;
+                p.vy = -125;
+                p.returnTime = p.age + 0.36;
+                p.hitMap = {};
+                if (EB.audio.bladeClink) EB.audio.bladeClink();
+                this.addCallout(p.x, p.y - 22, "TRICK SHOT!", "#143d6b", "#d8eeff");
+              } else {
+                p.vx = -p.vx * 0.7;
+                p.returning = true;
+                p.hitMap = {};
+              }
             } else if (p.type === "dagger") {
-              this.spawnStuckBlade(p.x, p.y, p.rotation, null, p.pins);
+              this.spawnStuckBlade(p.x, p.y, p.rotation, null, p.pins, p.owner, false);
               p.dead = true;
             } else if (p.type === "stone") {
               p.vx = -p.vx * 0.55;
@@ -937,6 +962,17 @@
           }
         }
         if (!iw.melted) {
+          for (const w of this.whips) {
+            if (w.kind !== "fire") continue;
+            for (const pt of w.points || []) {
+              if (pt.x > iw.x - 10 && pt.x < iw.x + iw.w + 10 && pt.y > iw.y - 10 && pt.y < iw.y + iw.h + 10) {
+                this._meltIceWall(iw);
+                break;
+              }
+            }
+          }
+        }
+        if (!iw.melted) {
           for (const l of this.lightnings) {
             if (l.age < l.telegraph) continue;
             for (const pt of l.points || []) {
@@ -973,6 +1009,7 @@
         }
         if (!quenched) {
           for (const w of this.whips) {
+            if (w.kind === "fire") continue;
             for (const pt of w.points || []) {
               if (Math.abs(pt.x - fg.x) < 34 && Math.abs(pt.y - (fg.y - 40)) < 54) {
                 quenched = true;

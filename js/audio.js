@@ -320,6 +320,71 @@
       this._tone("sine", 920, 340, 0.13, 0.07, 0.04);
     }
 
+    limbLock() {
+      if (!this._canPlay("limbLock", 120)) return;
+      // Deeper triple pressure-point lock chord
+      this._tone("triangle", 740, 180, 0.18, 0.1, 0);
+      this._tone("sine", 540, 150, 0.16, 0.08, 0.05);
+      this._tone("sine", 390, 120, 0.16, 0.07, 0.1);
+    }
+
+    waterHealPulse() {
+      if (!this._canPlay("waterHeal", 420)) return;
+      // Warm luminous aquatic healing chime
+      this._tone("sine", 523.25, 659.25, 0.28, 0.045, 0);
+      this._tone("sine", 783.99, 1046.5, 0.24, 0.032, 0.07);
+    }
+
+    fireRedirect() {
+      if (!this._canPlay("fireRedirect", 140)) return;
+      // Dramatic absorbed-energy crackle into blazing counter-discharge!
+      this._tone("sine", 260, 880, 0.12, 0.09, 0);
+      this._noise("highpass", 2600, 1100, 1.5, 0.18, 0.12, 0.05);
+      this._tone("sawtooth", 980, 220, 0.2, 0.085, 0.06);
+    }
+
+    flameSweep() {
+      if (!this._canPlay("flameSweep", 90)) return;
+      // Low spinning breakdance flame swirl
+      this._noise("bandpass", 620, 1900, 1.7, 0.22, 0.11, 0);
+      this._tone("sawtooth", 210, 110, 0.18, 0.06, 0);
+    }
+
+    seismicStomp() {
+      if (!this._canPlay("seismicStomp", 120)) return;
+      // Heavy seismic earth impact slam
+      this._tone("triangle", 130, 42, 0.26, 0.16, 0);
+      this._noise("lowpass", 460, 110, 1.1, 0.24, 0.13, 0);
+    }
+
+    metalWarp() {
+      if (!this._canPlay("metalWarp", 90)) return;
+      // Resonant steel bend twang!
+      this._tone("sawtooth", 420, 960, 0.14, 0.06, 0);
+      this._tone("triangle", 1180, 620, 0.16, 0.06, 0.03);
+    }
+
+    judoThrow() {
+      if (!this._canPlay("judoThrow", 110)) return;
+      // Crisp martial flip whoosh + clean thud
+      this._noise("bandpass", 950, 2200, 1.8, 0.15, 0.09, 0);
+      this._tone("triangle", 320, 115, 0.14, 0.1, 0.06);
+    }
+
+    boomerangRecall() {
+      if (!this._canPlay("boomRecall", 100)) return;
+      // Sharp scout whistle + snappy pull cue
+      this._tone("sine", 880, 1380, 0.09, 0.07, 0);
+      this._tone("sine", 1380, 1120, 0.08, 0.055, 0.06);
+    }
+
+    wallKick() {
+      if (!this._canPlay("wallKick", 75)) return;
+      // Nimble parkour rebound spring
+      this._tone("sine", 340, 680, 0.11, 0.075, 0);
+      this._tone("triangle", 520, 820, 0.08, 0.045, 0.02);
+    }
+
     rockBounce(strength = 0.6) {
       if (!this._canPlay("rockBounce", 55)) return;
       const vol = Math.min(0.11, 0.03 + strength * 0.07);
