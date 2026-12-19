@@ -85,6 +85,13 @@
       <path d="M12.2 4.2 19 6.6l-6.8 2.5V4.2Z" fill="#f25a29" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>
       <circle cx="12.2" cy="3.6" r="1.4" fill="#ffd862" stroke="${INK}" stroke-width="1.2"/>
     `,
+    "mode-dojo": `
+      <path d="M3.2 9.4 12 4l8.8 5.4H3.2Z" fill="#c85038" stroke="${INK}" stroke-width="1.75" stroke-linejoin="round"/>
+      <path d="M5.4 9.4h13.2v9.6H5.4z" fill="#f7ebd2" stroke="${INK}" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M3.6 19.2h16.8" stroke="${INK}" stroke-width="1.9" stroke-linecap="round"/>
+      <circle cx="12" cy="14.2" r="3.4" fill="#fffdf7" stroke="#c85038" stroke-width="1.7"/>
+      <circle cx="12" cy="14.2" r="1.35" fill="#e6a82e" stroke="${INK}" stroke-width="1.05"/>
+    `,
 
     // ==================== CONTROLS, HUD & MODAL ICONS ====================
     "sound-on": `

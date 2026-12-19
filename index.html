@@ -110,6 +110,24 @@
         </div>
       </div>
 
+      <!-- Adaptive Training Dojo Overlay (Live Skill Checklist + Instant 1-9 Switcher!) -->
+      <div id="dojo-overlay" class="dojo-overlay hidden">
+        <div class="dojo-checklist-card" id="dojo-checklist-card">
+          <div class="dojo-card-head">
+            <span class="dojo-card-title" id="dojo-card-title">DOJO DRILLS</span>
+            <span class="dojo-progress-pill" id="dojo-progress-pill">0 / 5</span>
+          </div>
+          <div class="dojo-card-sub" id="dojo-card-sub">Adaptive Training Setup</div>
+          <ul class="dojo-drill-list" id="dojo-drill-list"></ul>
+          <div class="dojo-card-actions">
+            <button class="dojo-mini-btn active" id="btn-dojo-drills" type="button">Drills <kbd>T</kbd></button>
+            <button class="dojo-mini-btn" id="btn-dojo-hp" type="button">Low HP <kbd>V</kbd></button>
+            <button class="dojo-mini-btn" id="btn-dojo-reset" type="button">Reset <kbd>R</kbd></button>
+          </div>
+        </div>
+        <div class="dojo-switcher" id="dojo-switcher" aria-label="Quick Switch Fighter"></div>
+      </div>
+
       <!-- Context-aware, sleek bottom controls ribbon (toggleable with H) -->
       <div id="controls-bar" class="controls-bar hidden">
         <div class="controls-group" id="controls-p1-group">
@@ -195,6 +213,12 @@
               <div class="mode-desc">3 Courses · 1P Solo or 2P Co-op</div>
               <span class="mode-cta">Press Space</span>
             </button>
+            <button class="mode-card mode-dojo" data-mode="dojo" type="button">
+              <div class="mode-emblem" data-icon="mode-dojo"></div>
+              <div class="mode-name">Training Dojo</div>
+              <div class="mode-desc">Adaptive Arena · Test All Skills</div>
+              <span class="mode-cta">Press Space</span>
+            </button>
           </div>
 
           <div class="menu-hint">
@@ -269,6 +293,18 @@
               <div class="course-list" id="course-list"></div>
               <div class="course-coop-note">
                 Want to run together? Press <kbd>E</kbd> below for <strong>2P Couch Co-op</strong>!
+              </div>
+            </div>
+
+            <!-- Dedicated Training Dojo Adaptive Preview Panel -->
+            <div class="picker-panel dojo-preview-panel hidden" id="dojo-preview-panel">
+              <div class="picker-header">
+                <span class="picker-badge dojo-badge">ADAPTIVE DOJO</span>
+                <span class="course-hint-key">Switch live with <kbd>1</kbd>–<kbd>9</kbd></span>
+              </div>
+              <div class="dojo-preview-body" id="dojo-preview-body"></div>
+              <div class="course-coop-note">
+                Inside the Dojo: press <kbd>1</kbd>–<kbd>9</kbd> to switch fighters live, <kbd>T</kbd> for Passive/Active Dummy, <kbd>V</kbd> for Low HP!
               </div>
             </div>
           </div>
@@ -433,6 +469,7 @@
   <script defer src="js/platformer.js"></script>
   <script defer src="js/fighter.js"></script>
   <script defer src="js/ai.js"></script>
+  <script defer src="js/dojo.js"></script>
   <script defer src="js/renderer.js"></script>
   <script defer src="js/game.js"></script>
 </body>

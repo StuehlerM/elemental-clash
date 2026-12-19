@@ -646,7 +646,8 @@
     }
 
     _getArenaBackdrop(arena) {
-      if (this.bgCache[arena.id]) return this.bgCache[arena.id];
+      const cacheKey = arena.id === "dojo" ? `dojo_${arena.accentColor || "base"}` : arena.id;
+      if (this.bgCache[cacheKey]) return this.bgCache[cacheKey];
       const off = document.createElement("canvas");
       off.width = W.WIDTH;
       off.height = W.HEIGHT;
@@ -660,12 +661,182 @@
         this._paintCourtyardBackdrop(g, arena);
       } else if (arena.id === "sanctuary") {
         this._paintSanctuaryBackdrop(g, arena);
+      } else if (arena.id === "dojo") {
+        this._paintDojoBackdrop(g, arena);
       } else {
         this._paintRidgeBackdrop(g, arena);
       }
 
-      this.bgCache[arena.id] = off;
+      this.bgCache[cacheKey] = off;
       return off;
+    }
+
+    _paintDojoBackdrop(g, arena) {
+      const accent = arena.accentColor || "#c85038";
+      // 1. Warm sunlit timber wall gradient
+      const wallGrad = g.createLinearGradient(0, 0, 0, W.FLOOR_Y);
+      wallGrad.addColorStop(0, "#ead6b5");
+      wallGrad.addColorStop(0.55, "#f6ebd4");
+      wallGrad.addColorStop(1, "#e7d2ae");
+      g.fillStyle = wallGrad;
+      g.fillRect(0, 0, W.WIDTH, W.FLOOR_Y);
+
+      // 2. Central sunlit open courtyard doorway showing soft sky & misty pines!
+      const openX = 410;
+      const openW = 460;
+      const openTop = 128;
+      const skyGrad = g.createLinearGradient(0, openTop, 0, W.FLOOR_Y);
+      skyGrad.addColorStop(0, "#cfe5f0");
+      skyGrad.addColorStop(0.58, "#f0f4ea");
+      skyGrad.addColorStop(1, "#f7e8cc");
+      g.fillStyle = skyGrad;
+      g.fillRect(openX, openTop, openW, W.FLOOR_Y - openTop);
+
+      // Soft distant hills & sunlit morning sun inside open courtyard arch
+      g.fillStyle = "rgba(255, 250, 224, 0.85)";
+      g.beginPath();
+      g.arc(640, 228, 44, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#b5cabf";
+      g.beginPath();
+      g.moveTo(openX, W.FLOOR_Y);
+      g.quadraticCurveTo(525, 360, 640, 412);
+      g.quadraticCurveTo(755, 345, openX + openW, 420);
+      g.lineTo(openX + openW, W.FLOOR_Y);
+      g.closePath();
+      g.fill();
+
+      // Gentle diagonal morning sunbeams entering the dojo!
+      g.save();
+      g.fillStyle = "rgba(255, 250, 228, 0.22)";
+      for (const sx of [460, 610, 745]) {
+        g.beginPath();
+        g.moveTo(sx, openTop);
+        g.lineTo(sx + 88, openTop);
+        g.lineTo(sx - 40, W.FLOOR_Y);
+        g.lineTo(sx - 128, W.FLOOR_Y);
+        g.closePath();
+        g.fill();
+      }
+      g.restore();
+
+      // 3. Left & Right translucent shoji paper screens with warm cedar lattice!
+      const drawShoji = (sx, sy, sw, sh) => {
+        g.fillStyle = "#fbf5e6";
+        g.fillRect(sx, sy, sw, sh);
+        g.strokeStyle = "#b49164";
+        g.lineWidth = 2.4;
+        g.strokeRect(sx, sy, sw, sh);
+        g.strokeStyle = "rgba(166, 130, 86, 0.45)";
+        g.lineWidth = 1.6;
+        const cols = 4;
+        const rows = 6;
+        for (let c = 1; c < cols; c++) {
+          const x = sx + (sw * c) / cols;
+          g.beginPath();
+          g.moveTo(x, sy);
+          g.lineTo(x, sy + sh);
+          g.stroke();
+        }
+        for (let r = 1; r < rows; r++) {
+          const y = sy + (sh * r) / rows;
+          g.beginPath();
+          g.moveTo(sx, y);
+          g.lineTo(sx + sw, y);
+          g.stroke();
+        }
+      };
+      drawShoji(72, 152, 290, 360);
+      drawShoji(918, 152, 290, 360);
+
+      // 4. Warm cedar structural pillars, upper roof lintel & wainscoting base!
+      g.fillStyle = "#8a6640";
+      g.fillRect(0, 0, W.WIDTH, 74);
+      g.fillStyle = "#735333";
+      g.fillRect(0, 68, W.WIDTH, 16);
+      g.fillRect(0, 120, W.WIDTH, 14);
+      // Vertical cedar columns framing the courtyard opening
+      for (const px of [384, 870]) {
+        g.fillStyle = "#8a6640";
+        g.fillRect(px, 74, 26, W.FLOOR_Y - 74);
+        g.fillStyle = "#a37b4e";
+        g.fillRect(px + 4, 74, 6, W.FLOOR_Y - 74);
+      }
+      // Lower wainscot timber paneling below shoji screens
+      g.fillStyle = "#c8a97e";
+      g.fillRect(40, 514, 344, W.FLOOR_Y - 514);
+      g.fillRect(896, 514, 344, W.FLOOR_Y - 514);
+      g.fillStyle = "#8a6640";
+      g.fillRect(40, 512, 344, 7);
+      g.fillRect(896, 512, 344, 7);
+
+      // 5. Fighter-tinted Dojo Crest Medallion & twin hanging Training Scrolls!
+      g.save();
+      g.fillStyle = "#fff8e8";
+      g.strokeStyle = accent;
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(640, 97, 26, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.strokeStyle = "#735333";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(640, 97, 30, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = accent;
+      g.beginPath();
+      g.arc(640, 97, 11, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#fff8e8";
+      g.beginPath();
+      g.arc(640, 97, 4.5, 0, Math.PI * 2);
+      g.fill();
+
+      // Decorative training scrolls beside the pillars (accented to active fighter!)
+      for (const sx of [334, 946]) {
+        g.fillStyle = "#fbf4e2";
+        g.fillRect(sx - 18, 178, 36, 134);
+        g.strokeStyle = accent;
+        g.lineWidth = 3;
+        g.strokeRect(sx - 18, 178, 36, 134);
+        g.fillStyle = "#735333";
+        g.fillRect(sx - 22, 173, 44, 7);
+        g.fillRect(sx - 22, 310, 44, 7);
+        // Calm geometric calligraphy strokes
+        g.strokeStyle = "rgba(39, 44, 54, 0.55)";
+        g.lineWidth = 3.2;
+        g.lineCap = "round";
+        g.beginPath();
+        g.moveTo(sx - 8, 206);
+        g.lineTo(sx + 8, 206);
+        g.moveTo(sx, 198);
+        g.lineTo(sx, 236);
+        g.moveTo(sx - 9, 256);
+        g.quadraticCurveTo(sx, 246, sx + 9, 256);
+        g.moveTo(sx - 6, 276);
+        g.lineTo(sx + 7, 288);
+        g.stroke();
+      }
+
+      // Soft decorative wooden training target posts in the back corners
+      for (const tx of [128, 1152]) {
+        g.fillStyle = "#946f47";
+        g.fillRect(tx - 6, 542, 12, W.FLOOR_Y - 542);
+        g.fillStyle = "#ead6b0";
+        g.strokeStyle = "#755b38";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(tx, 534, 18, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        g.strokeStyle = accent;
+        g.lineWidth = 2.6;
+        g.beginPath();
+        g.arc(tx, 534, 10, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.restore();
     }
 
     _drawBackground(ctx, arena, time) {
@@ -1664,6 +1835,7 @@
         ridge: ["#b83b2c", "#f2c66d"],
         courtyard: ["#448252", "#f2d67c"],
         sanctuary: ["#2b78a8", "#d8f4ff"],
+        dojo: [arena.accentColor || "#c85038", "#fff3c4"],
       };
       const [bannerColor, bannerTrim] = bannerStyles[arena.id] || bannerStyles.temple;
       const sway = Math.sin(time * 2.1) * 5;
@@ -3162,13 +3334,14 @@
         const tagY = f.y - 78 - extraHead;
         const isP1 = f.index === 0;
         const tagColor = isP1 ? "#2786db" : "#e05436";
-        const tagLabel = isP1 ? "P1" : options.p2IsAI ? "AI" : "P2";
+        const tagLabel = isP1 ? "P1" : options.p2Tag ? options.p2Tag : options.p2IsAI ? "AI" : "P2";
+        const tagW = tagLabel.length > 3 ? 44 : 30;
 
         ctx.save();
         ctx.fillStyle = tagColor;
         ctx.strokeStyle = "rgba(255, 253, 248, 0.92)";
         ctx.lineWidth = 1.6;
-        this._roundRect(ctx, f.x - 15, tagY - 14, 30, 16, 7);
+        this._roundRect(ctx, f.x - tagW * 0.5, tagY - 14, tagW, 16, 7);
         ctx.fill();
         ctx.stroke();
         // Tiny pointer triangle

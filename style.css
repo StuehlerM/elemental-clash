@@ -746,9 +746,9 @@ kbd {
 
 /* ==================== TITLE SCREEN ==================== */
 .title-card {
-  width: min(960px, 95%);
+  width: min(1060px, 96%);
   border-radius: 26px;
-  padding: 18px 28px 22px;
+  padding: 18px 24px 22px;
   text-align: center;
   position: relative;
 }
@@ -837,8 +837,8 @@ kbd {
 
 .mode-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 13px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 11px;
   margin-top: 18px;
 }
 
@@ -883,6 +883,7 @@ kbd {
 .mode-ai .mode-emblem        { background: linear-gradient(180deg, #e6f5ed 0%, #d2eadc 100%); }
 .mode-sandbox .mode-emblem   { background: linear-gradient(180deg, #fff6de 0%, #e4f3ef 100%); }
 .mode-adventure .mode-emblem { background: linear-gradient(180deg, #e3f4ff 0%, #dcefd9 100%); }
+.mode-dojo .mode-emblem      { background: linear-gradient(180deg, #fde7df 0%, #faeccb 100%); }
 
 .mode-card.selected {
   border-color: #2786db;
@@ -907,6 +908,12 @@ kbd {
   border-color: #2488b8;
   background: linear-gradient(180deg, #f0faff 0%, #ffffff 100%);
   box-shadow: 0 0 0 4px rgba(36, 136, 184, 0.22), 0 12px 24px rgba(36, 136, 184, 0.18);
+}
+
+.mode-card.mode-dojo.selected {
+  border-color: #c85038;
+  background: linear-gradient(180deg, #fff6f2 0%, #ffffff 100%);
+  box-shadow: 0 0 0 4px rgba(200, 80, 56, 0.22), 0 12px 24px rgba(200, 80, 56, 0.18);
 }
 
 .mode-card.selected .mode-emblem {
@@ -952,6 +959,7 @@ kbd {
 .mode-card.mode-ai.selected .mode-cta { background: #2f8e5b; }
 .mode-card.mode-sandbox.selected .mode-cta { background: #d6931a; }
 .mode-card.mode-adventure.selected .mode-cta { background: #2488b8; }
+.mode-card.mode-dojo.selected .mode-cta      { background: #c85038; }
 
 .menu-hint {
   margin-top: 15px;
@@ -1870,4 +1878,301 @@ kbd {
   background: linear-gradient(180deg, #eef7ff 0%, #ffffff 100%);
   box-shadow: 0 0 0 3px rgba(39, 134, 219, 0.22), 0 5px 12px rgba(39, 134, 219, 0.14);
   transform: scale(1.01);
+}
+
+/* ==================== ADAPTIVE TRAINING DOJO ==================== */
+.dojo-badge {
+  background: linear-gradient(180deg, #c85038, #a43b26);
+  color: #fff;
+}
+
+.dojo-preview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dojo-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.dojo-preview-setup {
+  background: rgba(255, 250, 240, 0.9);
+  border: 1.8px solid rgba(39, 44, 54, 0.16);
+  border-radius: 13px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.38;
+}
+
+.dojo-preview-setup strong {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #b4422a;
+  margin-bottom: 3px;
+}
+
+.dojo-preview-drills {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dojo-preview-drills li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #ffffff;
+  border: 1.5px solid rgba(39, 44, 54, 0.14);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.dojo-preview-drills .dp-name {
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.dojo-preview-drills .dp-hint {
+  font-weight: 700;
+  color: var(--ink-muted);
+  font-size: 11px;
+  text-align: right;
+}
+
+/* Live In-Dojo HUD Overlay (compact paper card tucked left + quick 1-9 switcher strip) */
+.dojo-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.dojo-overlay.hints-hidden .dojo-checklist-card,
+.dojo-overlay.hints-hidden .dojo-switcher {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px);
+}
+
+.dojo-checklist-card {
+  position: absolute;
+  top: 84px;
+  left: 14px;
+  width: 226px;
+  background: rgba(255, 250, 239, 0.86);
+  backdrop-filter: blur(5px);
+  border: 2px solid rgba(39, 44, 54, 0.22);
+  border-left: 4.5px solid #c85038;
+  border-radius: 14px;
+  padding: 7px 9px 8px;
+  box-shadow: 0 8px 18px rgba(24, 29, 40, 0.13);
+  pointer-events: auto;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.dojo-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dojo-card-title {
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #a43b26;
+}
+
+.dojo-progress-pill {
+  font-size: 10.5px;
+  font-weight: 900;
+  padding: 1.5px 8px;
+  border-radius: 999px;
+  background: rgba(39, 44, 54, 0.1);
+  color: var(--ink);
+}
+
+.dojo-progress-pill.mastered {
+  background: #2f8e5b;
+  color: #ffffff;
+}
+
+.dojo-card-sub {
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.dojo-drill-list {
+  list-style: none;
+  margin: 5px 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dojo-drill-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.74);
+  border: 1.3px solid rgba(39, 44, 54, 0.12);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.dojo-drill-item.done {
+  background: rgba(220, 247, 231, 0.92);
+  border-color: rgba(47, 142, 91, 0.45);
+}
+
+.dojo-check {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.8px solid rgba(39, 44, 54, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 900;
+  color: transparent;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.dojo-drill-item.done .dojo-check {
+  background: #2f8e5b;
+  border-color: #1f6b42;
+  color: #ffffff;
+}
+
+.dojo-drill-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dojo-drill-name {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.dojo-drill-item.done .dojo-drill-name {
+  color: #1c5c39;
+}
+
+.dojo-drill-hint {
+  font-size: 9.8px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  line-height: 1.2;
+}
+
+.dojo-card-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.dojo-mini-btn {
+  flex: 1;
+  background: #ffffff;
+  border: 1.5px solid rgba(39, 44, 54, 0.22);
+  border-radius: 8px;
+  padding: 3.5px 4px;
+  font-size: 9.8px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.dojo-mini-btn:hover {
+  border-color: rgba(39, 44, 54, 0.48);
+  background: #fdf6e7;
+}
+
+.dojo-mini-btn.active {
+  background: #e3f5ea;
+  border-color: #2f8e5b;
+  color: #1a5c38;
+}
+
+.dojo-mini-btn.warn {
+  background: #fde8e2;
+  border-color: #c85038;
+  color: #8f2918;
+}
+
+.dojo-switcher {
+  position: absolute;
+  bottom: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(30, 35, 46, 0.78);
+  backdrop-filter: blur(4px);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 4px 7px;
+  pointer-events: auto;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.dojo-switch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.86);
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+
+.dojo-switch-pill:hover {
+  background: rgba(255, 255, 255, 0.22);
+  transform: translateY(-1px);
+}
+
+.dojo-switch-pill.active {
+  background: #fffaf0;
+  border-color: var(--pill-accent, #ffd55c);
+  color: #202530;
+  box-shadow: 0 0 0 2px rgba(255, 213, 92, 0.35);
+}
+
+.dojo-switch-key {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 900;
+  opacity: 0.75;
 }

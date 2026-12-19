@@ -13,9 +13,10 @@
       // Game State: "title" | "select" | "playing" | "paused" | "victory"
       this.screen = "title";
       this.guideOpen = false;
-      this.mode = "1v1"; // "1v1" | "ai" | "sandbox" | "adventure"
-      this.modeList = ["1v1", "ai", "sandbox", "adventure"];
+      this.mode = "1v1"; // "1v1" | "ai" | "sandbox" | "adventure" | "dojo"
+      this.modeList = ["1v1", "ai", "sandbox", "adventure", "dojo"];
       this.titleIdx = 0;
+      this.dojoFighterSlot = 0; // 0..7 = ROSTER, 8 = Secret Nova
 
       // Selections
       this.p1CharIdx = 0; // Maren (Water)
@@ -43,6 +44,10 @@
       this.world = this.arenaWorld;
       this.fighters = [];
       this.ai = new EB.AIController(EB.AI_LEVELS[this.aiLevelIdx]);
+      this.dojo = EB.DojoController ? new EB.DojoController() : null;
+      if (this.dojo) {
+        this.dojo.onChecklistChange = (st) => this._renderDojoChecklist(st);
+      }
       this.roundNum = 1;
       this.wins = [0, 0];
       this.roundPhase = "fight"; // "intro" | "fight" | "ko"
@@ -64,6 +69,7 @@
       this._hydrateStaticIcons();
       this._bindDom();
       this._buildRosterGrids();
+      this._buildDojoSwitcher();
       this._attachEvents();
       this._renderTitleSelection();
       this._renderSelectUI();
@@ -158,6 +164,18 @@
         pickerP2: document.getElementById("picker-p2"),
         coursePanel: document.getElementById("course-panel"),
         courseList: document.getElementById("course-list"),
+        dojoPreviewPanel: document.getElementById("dojo-preview-panel"),
+        dojoPreviewBody: document.getElementById("dojo-preview-body"),
+        dojoOverlay: document.getElementById("dojo-overlay"),
+        dojoChecklistCard: document.getElementById("dojo-checklist-card"),
+        dojoCardTitle: document.getElementById("dojo-card-title"),
+        dojoCardSub: document.getElementById("dojo-card-sub"),
+        dojoProgressPill: document.getElementById("dojo-progress-pill"),
+        dojoDrillList: document.getElementById("dojo-drill-list"),
+        btnDojoDrills: document.getElementById("btn-dojo-drills"),
+        btnDojoHp: document.getElementById("btn-dojo-hp"),
+        btnDojoReset: document.getElementById("btn-dojo-reset"),
+        dojoSwitcher: document.getElementById("dojo-switcher"),
         p2PanelBadge: document.getElementById("p2-panel-badge"),
         p1PickerKeys: document.getElementById("p1-picker-keys"),
         p2PickerKeys: document.getElementById("p2-picker-keys"),
@@ -479,6 +497,29 @@
       this.el.optChi.addEventListener("click", () => this._toggleChi());
       this.el.btnStartMatch.addEventListener("click", () => this._startMatch());
 
+      // Adaptive Training Dojo quick toolbar buttons
+      if (this.el.btnDojoDrills) {
+        this.el.btnDojoDrills.addEventListener("click", () => {
+          this._toggleDojoDrills();
+          this.el.btnDojoDrills.blur();
+        });
+      }
+      if (this.el.btnDojoHp) {
+        this.el.btnDojoHp.addEventListener("click", () => {
+          this._toggleDojoLowHp();
+          this.el.btnDojoHp.blur();
+        });
+      }
+      if (this.el.btnDojoReset) {
+        this.el.btnDojoReset.addEventListener("click", () => {
+          if (this.mode === "dojo" && this.screen === "playing") {
+            EB.audio.uiConfirm();
+            this._startDojoSession(this.dojoFighterSlot);
+          }
+          this.el.btnDojoReset.blur();
+        });
+      }
+
       // Pause & Victory modal buttons
       this.el.pauseButtons.forEach((btn, idx) => {
         btn.addEventListener("mouseenter", () => {
@@ -637,25 +678,36 @@
         }
 
         const isSoloAdventure = this.mode === "adventure" && !this.coopPlatformer;
+        const isSoloDojo = this.mode === "dojo";
+        const isSoloSelect = isSoloAdventure || isSoloDojo;
         const p2IsBot = this._isP2Bot();
         const len = EB.ROSTER.length;
 
-        // Player 1 navigation (A/D/W/S on 4x2 grid + Space to ready; solo adventure also accepts arrows!)
+        if (isSoloDojo && code === "Digit9") {
+          this.p1CharIdx = 1;
+          this.p1Nova = true;
+          this._buildRosterGrids();
+          EB.audio.uiConfirm();
+          this._renderSelectUI();
+          return;
+        }
+
+        // Player 1 navigation (A/D/W/S on 4x2 grid + Space to ready; solo modes also accept arrows!)
         if (!this.p1Ready) {
-          if (code === "KeyA" || (isSoloAdventure && code === "ArrowLeft")) {
+          if (code === "KeyA" || (isSoloSelect && code === "ArrowLeft")) {
             this.p1CharIdx = (this.p1CharIdx + len - 1) % len;
             EB.audio.uiMove();
-          } else if (code === "KeyD" || (isSoloAdventure && code === "ArrowRight")) {
+          } else if (code === "KeyD" || (isSoloSelect && code === "ArrowRight")) {
             this.p1CharIdx = (this.p1CharIdx + 1) % len;
             EB.audio.uiMove();
-          } else if (code === "KeyW" || code === "KeyS" || (isSoloAdventure && (code === "ArrowUp" || code === "ArrowDown"))) {
+          } else if (code === "KeyW" || code === "KeyS" || (isSoloSelect && (code === "ArrowUp" || code === "ArrowDown"))) {
             if (len > 4) {
               this.p1CharIdx = (this.p1CharIdx + 4) % len;
               EB.audio.uiMove();
             }
-          } else if (code === "Space" || code === "KeyF" || (isSoloAdventure && code === "Enter")) {
+          } else if (code === "Space" || code === "KeyF" || (isSoloSelect && code === "Enter")) {
             this.p1Ready = true;
-            if (isSoloAdventure) this.p2Ready = true;
+            if (isSoloSelect) this.p2Ready = true;
             EB.audio.uiConfirm();
           }
         } else if (p2IsBot && !this.p2Ready) {
@@ -683,8 +735,8 @@
           EB.audio.uiBack();
         }
 
-        // Player 2 navigation (Arrow keys on 4x2 grid + Enter / R-Shift; skipped in 1P Solo Adventure)
-        if (!isSoloAdventure && !this.p2Ready) {
+        // Player 2 navigation (Arrow keys on 4x2 grid + Enter / R-Shift; skipped in 1P Solo modes)
+        if (!isSoloSelect && !this.p2Ready) {
           if (code === "ArrowLeft") {
             this.p2CharIdx = (this.p2CharIdx + len - 1) % len;
             EB.audio.uiMove();
@@ -724,7 +776,36 @@
         } else if (code === "KeyH") {
           this.hintsHidden = !this.hintsHidden;
           this.el.controlsBar.classList.toggle("hints-hidden", this.hintsHidden);
+          if (this.el.dojoOverlay) this.el.dojoOverlay.classList.toggle("hints-hidden", this.hintsHidden);
           EB.audio.uiMove();
+        } else if (this.mode === "dojo" && this.dojo) {
+          if (/^Digit[1-9]$/.test(code)) {
+            const slot = parseInt(code.slice(5), 10) - 1;
+            this._switchDojoFighter(slot);
+          } else if (code === "KeyQ") {
+            this._switchDojoFighter((this.dojoFighterSlot + 1) % 9);
+          } else if (code === "KeyT") {
+            this._toggleDojoDrills();
+          } else if (code === "KeyV") {
+            this._toggleDojoLowHp();
+          } else if (code === "KeyR") {
+            EB.audio.uiConfirm();
+            this._startDojoSession(this.dojoFighterSlot);
+          } else if (code === "KeyC") {
+            this.useChi = !this.useChi;
+            this.el.hudP1ChiRow.classList.toggle("hidden", !this.useChi);
+            this.el.hudP2ChiRow.classList.toggle("hidden", !this.useChi);
+            EB.audio.uiMove();
+            if (this.fighters[0]) {
+              this.world.addCallout(
+                this.fighters[0].x,
+                this.fighters[0].y - 78,
+                this.useChi ? "CHI: ON" : "CHI: UNLIMITED",
+                "#5c3900",
+                "#ffe99e"
+              );
+            }
+          }
         }
         return;
       }
@@ -776,8 +857,13 @@
 
       const inMatch = name === "playing" || name === "paused" || name === "victory";
       const isAdv = this.mode === "adventure";
+      const isDojo = this.mode === "dojo";
       this.el.hud.classList.toggle("hidden", !inMatch || isAdv);
       this.el.hudPlatformer.classList.toggle("hidden", !inMatch || !isAdv);
+      if (this.el.dojoOverlay) {
+        this.el.dojoOverlay.classList.toggle("hidden", name !== "playing" || !isDojo);
+        this.el.dojoOverlay.classList.toggle("hints-hidden", this.hintsHidden);
+      }
       this.el.controlsBar.classList.toggle("hidden", name !== "playing");
       this.el.controlsBar.classList.toggle("hints-hidden", this.hintsHidden);
       if (name !== "playing") {
@@ -801,13 +887,18 @@
     _renderSelectUI() {
       const p2IsBot = this._isP2Bot();
       const isAdv = this.mode === "adventure";
+      const isDojo = this.mode === "dojo";
       const isSoloAdv = isAdv && !this.coopPlatformer;
+      const isSoloLayout = isSoloAdv || isDojo;
 
-      this.el.selectColumns.classList.toggle("solo-select", isSoloAdv);
-      this.el.pickerP2.classList.toggle("hidden", isSoloAdv);
-      this.el.selectVsBadge.classList.toggle("hidden", isSoloAdv);
+      this.el.selectColumns.classList.toggle("solo-select", isSoloLayout);
+      this.el.pickerP2.classList.toggle("hidden", isSoloLayout);
+      this.el.selectVsBadge.classList.toggle("hidden", isSoloLayout);
       this.el.coursePanel.classList.toggle("hidden", !isSoloAdv);
-      this.el.optArenaWrap.classList.toggle("hidden", isSoloAdv);
+      if (this.el.dojoPreviewPanel) {
+        this.el.dojoPreviewPanel.classList.toggle("hidden", !isDojo);
+      }
+      this.el.optArenaWrap.classList.toggle("hidden", isSoloLayout);
 
       this.el.selectVsBadge.textContent = isAdv ? "CO-OP" : "VS";
       this.el.selectVsBadge.classList.toggle("coop-badge", isAdv);
@@ -836,6 +927,12 @@
         this.el.optAiLabel.innerHTML = `Players <kbd>E</kbd>`;
         this.el.optAi.textContent = this.coopPlatformer ? "2P Co-op" : "1P Solo";
         this.el.btnStartLabel.textContent = "Start Course!";
+      } else if (isDojo) {
+        this.el.selectModeTitle.textContent = "Training Dojo — Adaptive Skill Lab";
+        this.el.selectSubHint.textContent =
+          "The Dojo reshapes its terrain, props & sparring partner for your fighter! Press 9 for Secret Nova.";
+        this.el.optAiWrap.classList.add("hidden");
+        this.el.btnStartLabel.textContent = "Enter Dojo!";
       } else {
         this.el.selectModeTitle.textContent = "Elemental Sandbox — Mix & Experiment";
         this.el.selectSubHint.textContent = "No KOs! Try Maren's Water Jet (hold W mid-air) & discover elemental reactions";
@@ -850,7 +947,7 @@
       // Dynamic context-aware picker key hints
       this.el.p1PickerKeys.innerHTML = this.p1Ready
         ? `Locked In! · Press <kbd>S</kbd> or <kbd>Backspace</kbd> to change`
-        : isSoloAdv
+        : isSoloLayout
           ? `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or Arrows Pick · <kbd>Space</kbd> / <kbd>Enter</kbd> Start`
           : `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Pick · <kbd>Space</kbd> Lock In`;
 
@@ -865,7 +962,7 @@
       this.el.pickerP1.classList.toggle("ready", this.p1Ready);
       this.el.pickerP2.classList.toggle("ready", this.p2Ready);
       this.el.pickerP2.classList.toggle("ai-picking", p2IsBot && this.p1Ready && !this.p2Ready);
-      this.el.btnStartMatch.classList.toggle("start-ready", (this.p1Ready && this.p2Ready) || isSoloAdv);
+      this.el.btnStartMatch.classList.toggle("start-ready", (this.p1Ready && this.p2Ready) || isSoloLayout);
 
       this.el.p1Status.innerHTML = this.p1Ready ? `${ico("check")} READY` : "Choose Fighter";
       this.el.p2Status.innerHTML = this.p2Ready
@@ -882,9 +979,11 @@
         btn.classList.toggle("selected-p2", i === this.p2CharIdx);
       });
 
-      this._renderCharDetail(this.el.detailP1, this._getFighterConfig(0, this.p1CharIdx), "Space", "S");
+      const p1Cfg = this._getFighterConfig(0, this.p1CharIdx);
+      this._renderCharDetail(this.el.detailP1, p1Cfg, "Space", "S");
       this._renderCharDetail(this.el.detailP2, this._getFighterConfig(1, this.p2CharIdx), "Enter", "↓");
       if (isSoloAdv) this._renderCourseCards();
+      if (isDojo) this._renderDojoPreview(p1Cfg);
 
       if (isAdv) {
         const course = EB.COURSES[this.courseIdx];
@@ -995,9 +1094,187 @@
       ];
     }
 
+    _buildDojoSwitcher() {
+      if (!this.el.dojoSwitcher) return;
+      const all = [...EB.ROSTER, EB.SECRET_FIGHTERS.nova];
+      this.el.dojoSwitcher.innerHTML = "";
+      all.forEach((ch, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "dojo-switch-pill";
+        btn.dataset.slot = String(idx);
+        btn.style.setProperty("--pill-accent", ch.color);
+        btn.innerHTML = `<span class="dojo-switch-key">${idx + 1}</span><span>${ch.name}</span>`;
+        btn.addEventListener("click", () => {
+          this._switchDojoFighter(idx);
+          btn.blur();
+        });
+        this.el.dojoSwitcher.appendChild(btn);
+      });
+    }
+
+    _getDojoFighterBySlot(slot) {
+      if (slot === 8 && EB.SECRET_FIGHTERS && EB.SECRET_FIGHTERS.nova) {
+        return EB.SECRET_FIGHTERS.nova;
+      }
+      return EB.ROSTER[slot] || EB.ROSTER[0];
+    }
+
+    _renderDojoPreview(ch) {
+      if (!this.el.dojoPreviewBody || !EB.DOJO_CONFIGS) return;
+      const cfg = EB.DOJO_CONFIGS[ch.id] || EB.DOJO_CONFIGS.water;
+      const drillsHtml = cfg.drills
+        .map((d) => `<li><span class="dp-name">${d.label}</span><span class="dp-hint">${d.hint}</span></li>`)
+        .join("");
+      this.el.dojoPreviewBody.innerHTML = `
+        <div class="dojo-preview-setup">
+          <strong>${ch.name}'s Dojo · ${cfg.subtitle}</strong>
+          ${cfg.setupDesc}
+        </div>
+        <ul class="dojo-preview-drills">${drillsHtml}</ul>
+      `;
+    }
+
+    _renderDojoChecklist(st) {
+      if (!this.el.dojoDrillList || !st) return;
+      const ch = this._getDojoFighterBySlot(this.dojoFighterSlot);
+      if (this.el.dojoChecklistCard) {
+        this.el.dojoChecklistCard.style.borderLeftColor = ch.color;
+      }
+      this.el.dojoCardTitle.textContent = `${ch.name.toUpperCase()} · DOJO DRILLS`;
+      this.el.dojoCardSub.textContent = st.subtitle || "";
+      this.el.dojoProgressPill.textContent = `${st.doneCount} / ${st.total}`;
+      this.el.dojoProgressPill.classList.toggle("mastered", st.doneCount >= st.total);
+      this.el.dojoDrillList.innerHTML = st.items
+        .map(
+          (item) => `
+          <li class="dojo-drill-item ${item.done ? "done" : ""}">
+            <span class="dojo-check">${item.done ? "✓" : ""}</span>
+            <div class="dojo-drill-text">
+              <span class="dojo-drill-name">${item.label}</span>
+              <span class="dojo-drill-hint">${item.hint}</span>
+            </div>
+          </li>`
+        )
+        .join("");
+      if (this.el.btnDojoDrills) {
+        this.el.btnDojoDrills.classList.toggle("active", st.drillsActive);
+        this.el.btnDojoDrills.innerHTML = `${st.drillsActive ? "Drills" : "Passive"} <kbd>T</kbd>`;
+      }
+      if (this.el.btnDojoHp) {
+        this.el.btnDojoHp.classList.toggle("warn", st.lowHpMode);
+        this.el.btnDojoHp.innerHTML = `${st.lowHpMode ? "36% HP" : "Low HP"} <kbd>V</kbd>`;
+      }
+      if (this.el.dojoSwitcher) {
+        Array.from(this.el.dojoSwitcher.children).forEach((btn, i) => {
+          btn.classList.toggle("active", i === this.dojoFighterSlot);
+        });
+      }
+    }
+
+    _switchDojoFighter(slot) {
+      if (this.mode !== "dojo" || !this.dojo) return;
+      this.dojoFighterSlot = Math.max(0, Math.min(8, slot));
+      if (this.dojoFighterSlot < 8) {
+        this.p1CharIdx = this.dojoFighterSlot;
+        this.p1Nova = false;
+      } else {
+        this.p1CharIdx = 1;
+        this.p1Nova = true;
+      }
+      EB.audio.uiConfirm();
+      this._startDojoSession(this.dojoFighterSlot);
+    }
+
+    _toggleDojoDrills() {
+      if (this.mode !== "dojo" || !this.dojo) return;
+      const active = this.dojo.toggleDrills();
+      EB.audio.uiMove();
+      this._renderDojoChecklist(this.dojo.getChecklistState());
+      if (this.fighters[1]) {
+        this.world.addCallout(
+          this.fighters[1].x,
+          this.fighters[1].y - 78,
+          active ? "DUMMY: ACTIVE DRILLS" : "DUMMY: PASSIVE",
+          "#272c36",
+          "#fff6de"
+        );
+      }
+    }
+
+    _toggleDojoLowHp() {
+      if (this.mode !== "dojo" || !this.dojo || !this.fighters[0]) return;
+      this.dojo.toggleLowHp(this.fighters[0], this.world);
+      EB.audio.uiMove();
+      this._renderDojoChecklist(this.dojo.getChecklistState());
+    }
+
+    _startDojoSession(slotOverride = null) {
+      if (!this.dojo) return;
+      if (slotOverride != null) {
+        this.dojoFighterSlot = slotOverride;
+      } else {
+        this.dojoFighterSlot = this.p1Nova && this.p1CharIdx === 1 ? 8 : this.p1CharIdx;
+      }
+      const c1 = this._getDojoFighterBySlot(this.dojoFighterSlot);
+      const dojoArena = this.dojo.getArenaForChar(c1);
+      const c2 = this.dojo.getDummyConfig(c1.id);
+
+      this.arenaWorld.reset(dojoArena);
+      this.arenaWorld.resetStats();
+      this.world = this.arenaWorld;
+      this.renderer.clearCelebration();
+
+      const f1 = new EB.Fighter(0, c1, dojoArena.spawnP1);
+      const f2 = new EB.Fighter(1, c2, dojoArena.spawnP2);
+      this.fighters = [f1, f2];
+      this.dojo.setup(c1, this.world, f1, f2);
+
+      this.roundNum = 1;
+      this.wins = [0, 0];
+      this.timeScale = 1;
+      this.roundPhase = "fight";
+      this.phaseTimer = 0;
+      this._prevHudHp = [f1.hp, f2.hp];
+      this._prevLightningCount = 0;
+      this._prevLavaStats = 0;
+
+      // Setup HUD cleanly for Dojo (P1 + Adaptive Sparring Dummy)
+      this.el.hudP1Side.style.setProperty("--char-color", c1.color);
+      this.el.hudP2Side.style.setProperty("--char-color", c2.color);
+      this.el.hudP1Avatar.innerHTML = `<canvas width="96" height="96"></canvas>`;
+      this.el.hudP1Avatar.style.background = c1.bg;
+      EB.renderPortrait(this.el.hudP1Avatar.querySelector("canvas"), c1);
+      this.el.hudP1Name.textContent = c1.name;
+      const p1AltIcon = c1.id === "bluefire" ? "lightning" : c1.id === "fire" ? "fire" : "shield";
+      this.el.hudP1Alt.innerHTML = `${ico(p1AltIcon)} S: ${c1.altName}`;
+
+      this.el.hudP2Avatar.innerHTML = `<canvas width="96" height="96"></canvas>`;
+      this.el.hudP2Avatar.style.background = c2.bg;
+      EB.renderPortrait(this.el.hudP2Avatar.querySelector("canvas"), c2);
+      this.el.hudP2Name.textContent = c2.name;
+      this.el.hudP2Tag.textContent = "DUMMY";
+      this.el.hudP2Alt.innerHTML = `${ico("mode-dojo")} Sparring Partner`;
+
+      this.el.controlsP2Group.classList.add("hidden");
+      this._updateControlsBar(c1, null);
+      this.el.hudP1ChiRow.classList.toggle("hidden", !this.useChi);
+      this.el.hudP2ChiRow.classList.toggle("hidden", !this.useChi);
+
+      this._goToScreen("playing");
+      this._renderDojoChecklist(this.dojo.getChecklistState());
+      this._updateHud();
+      this._showBanner(`${c1.name.toUpperCase()} DOJO`, this.dojo.config.subtitle, 1.45);
+      EB.audio.roundStart();
+    }
+
     _startMatch() {
       if (this.mode === "adventure") {
         this._startPlatformerCourse();
+        return;
+      }
+      if (this.mode === "dojo") {
+        this._startDojoSession(null);
         return;
       }
       this.activeArenaIdx =
@@ -1147,6 +1424,8 @@
       this.modalIdx = 0;
       if (this.mode === "adventure" && this.world && this.world.course) {
         this.el.pauseSub.textContent = `${this.world.course.name} — Take a breather!`;
+      } else if (this.mode === "dojo" && this.fighters[0]) {
+        this.el.pauseSub.textContent = `${this.fighters[0].config.name}'s Training Dojo — Press 1–9 live to switch fighters!`;
       } else {
         this.el.pauseSub.textContent = `${this._getActiveArena().name} — Take a breath, fighters!`;
       }
@@ -1317,10 +1596,25 @@
       if (this.roundPhase === "fight") {
         const f1 = this.fighters[0];
         const f2 = this.fighters[1];
+        const isDojo = this.mode === "dojo" && !!this.dojo;
         const in1 = this._readPlayerInput("p1");
-        const in2 = this._isP2Bot()
-          ? this.ai.computeInput(scaledDt, f2, f1, this.world, this.mode === "sandbox")
-          : this._readPlayerInput("p2");
+        // In Solo Training Dojo, mirror Arrow keys + Enter onto P1 for relaxed one-player testing!
+        if (isDojo) {
+          const p2Mirror = this._readPlayerInput("p2");
+          in1.left = in1.left || p2Mirror.left;
+          in1.right = in1.right || p2Mirror.right;
+          in1.up = in1.up || p2Mirror.up;
+          in1.down = in1.down || p2Mirror.down;
+          in1.bend = in1.bend || p2Mirror.bend;
+          in1.upTap = in1.upTap || p2Mirror.upTap;
+          in1.downTap = in1.downTap || p2Mirror.downTap;
+          in1.bendTap = in1.bendTap || p2Mirror.bendTap;
+        }
+        const in2 = isDojo
+          ? this.dojo.computeDummyInput(scaledDt, f2, f1, this.world)
+          : this._isP2Bot()
+            ? this.ai.computeInput(scaledDt, f2, f1, this.world, this.mode === "sandbox")
+            : this._readPlayerInput("p2");
         this.latchedPresses.clear();
 
         const opts = {
@@ -1345,6 +1639,9 @@
         }
 
         this.world.step(scaledDt, this.fighters);
+        if (isDojo) {
+          this.dojo.step(scaledDt, this.world, f1, f2);
+        }
 
         // Subtle tactile camera shake on Lightning strikes, Lava creation, & heavy hits!
         if (this.renderer.addShake) {
@@ -1357,8 +1654,8 @@
           }
         }
 
-        // Check Round KO (disabled in Playground mode)
-        if (this.mode !== "sandbox" && (f1.hp <= 0 || f2.hp <= 0)) {
+        // Check Round KO (disabled in Sandbox & Training Dojo modes)
+        if (this.mode !== "sandbox" && this.mode !== "dojo" && (f1.hp <= 0 || f2.hp <= 0)) {
           this.roundPhase = "ko";
           this.phaseTimer = 1.65;
           this.timeScale = 0.42;
@@ -1459,15 +1756,27 @@
         }
         return out;
       };
-      this.el.hudP1Stars.innerHTML = this.mode === "sandbox" ? "" : starsHtml(this.wins[0]);
-      this.el.hudP2Stars.innerHTML = this.mode === "sandbox" ? "" : starsHtml(this.wins[1]);
-      this.el.hudRoundLabel.textContent = this.mode === "sandbox" ? "SANDBOX" : `ROUND ${this.roundNum}`;
+      const noStars = this.mode === "sandbox" || this.mode === "dojo";
+      this.el.hudP1Stars.innerHTML = noStars ? "" : starsHtml(this.wins[0]);
+      this.el.hudP2Stars.innerHTML = noStars ? "" : starsHtml(this.wins[1]);
+      this.el.hudRoundLabel.textContent =
+        this.mode === "sandbox" ? "SANDBOX" : this.mode === "dojo" ? "DOJO" : `ROUND ${this.roundNum}`;
 
       const fmtBadge = (f) => {
+        if (f.limbLockTimer > 0) return { html: `${ico("chi-blocked")} LIMB LOCK`, color: "#a82452" };
         if (f.chiBlockedTimer > 0) return { html: `${ico("chi-blocked")} CHI SEALED`, color: "#c93b6b" };
+        if (f.frozenTimer > 0) return { html: `${ico("freeze")} FROZEN`, color: "#1977a8" };
+        if (f.rootedTimer > 0) return { html: `${ico("pinned")} CLOAK PINNED`, color: "#8f2740" };
         if (f.pinnedTimer > 0) return { html: `${ico("pinned")} PINNED`, color: "#8f2740" };
+        if (f.riposteTimer > 0) return { html: `${ico("fan")} RIPOSTE READY`, color: "#9c7108" };
+        if (f.cleaveBuffTimer > 0) return { html: `${ico("boomerang")} CLEAVE READY`, color: "#2b6eb5" };
+        if (f.waterHealing) return { html: `${ico("water")} HEALING`, color: "#158ca3" };
+        if (f.config.id === "bluefire" && f.hp < f.maxHp * T.NOVA_UNHINGED_RATIO) {
+          return { html: `${ico("bluefire")} UNHINGED`, color: "#1463c9" };
+        }
         if (f.isSkyTrance && f.isSkyTrance()) return { html: `${ico("trance")} SKY TRANCE`, color: "#158ca3" };
         if (f.meditating) return { html: `${ico("meditate")} MEDITATING`, color: "#3d7e91" };
+        if (f.airScooterActive) return { html: `${ico("air")} AIR SCOOTER`, color: "#268274" };
         return { html: "", color: "" };
       };
       const b1 = fmtBadge(f1);
@@ -1560,6 +1869,7 @@
 
       this.renderer.render(this.world, this.fighters, {
         p2IsAI: this._isP2Bot(),
+        p2Tag: this.mode === "dojo" ? "DUMMY" : this._isP2Bot() ? "AI" : "P2",
         showAim: this.screen === "playing",
       });
 
