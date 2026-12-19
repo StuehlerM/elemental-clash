@@ -2282,12 +2282,13 @@
       for (const bolt of lightnings) {
         const pts = bolt.points;
         if (!pts || pts.length < 2) continue;
-        const t = Math.min(1, bolt.age / bolt.duration);
         const isTelegraph = bolt.age < bolt.telegraph;
+        const postDur = Math.max(0.05, bolt.duration - bolt.telegraph);
+        const postT = isTelegraph ? 0 : Math.min(1, (bolt.age - bolt.telegraph) / postDur);
         const alpha = isTelegraph
-          ? 0.55 + (bolt.age / bolt.telegraph) * 0.35
-          : t > 0.65
-            ? Math.max(0, (1 - t) / 0.35)
+          ? 0.55 + (bolt.age / Math.max(0.01, bolt.telegraph)) * 0.35
+          : postT > 0.65
+            ? Math.max(0, (1 - postT) / 0.35)
             : 1;
 
         ctx.save();

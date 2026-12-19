@@ -843,13 +843,13 @@
       }
     }
 
-    hasWaterNearby(x, y, radius = 145) {
+    hasWaterNearby(x, y, radius = 145, includeIce = true) {
       for (const pd of this.puddles) {
-        if (pd.type !== "water" && pd.type !== "ice") continue;
+        if (pd.type !== "water" && !(includeIce && pd.type === "ice")) continue;
         if (Math.abs(pd.x - x) <= pd.w * 0.5 + radius && Math.abs(pd.y - y) <= radius) return true;
       }
       for (const p of this.particles) {
-        if (!p.dead && (p.type === "water" || p.type === "ice") && Math.hypot(p.x - x, p.y - y) <= radius) return true;
+        if (!p.dead && (p.type === "water" || (includeIce && p.type === "ice")) && Math.hypot(p.x - x, p.y - y) <= radius) return true;
       }
       return false;
     }
@@ -1020,7 +1020,7 @@
       for (const f of fighters || []) {
         if (!f || this.noFriendlyFire || f.index === owner) continue;
         const dist = Math.hypot(f.x - x, f.y - f.height * 0.5 - y);
-        if (dist <= radius + 24 && (f.inWater || this.hasWaterNearby(f.x, f.y, 46))) {
+        if (dist <= radius + 24 && (f.inWater || this.hasWaterNearby(f.x, f.y, 46, false))) {
           if (f.applyFrozen && !f.shielding) {
             f.applyFrozen(EB.FIGHTER_TUNING.FROZEN_TRAP_DURATION);
             this.addRing(f.x, f.y - 16, 46, EB.COLORS.ice, 3.6, 0.3);
@@ -1636,7 +1636,7 @@
           f.vx += ((cyc.vx >= 0 ? 1 : -1) * 320 + (-dx * 1.4)) * falloff * dt * 3;
           f.vy -= 920 * falloff * dt;
           if (f.vy < -430) f.vy = -430;
-          if (cyc.infused === "ice" && (f.inWater || this.hasWaterNearby(f.x, f.y, 46)) && !f.shielding && f.frozenTimer <= 0 && f.applyFrozen) {
+          if (cyc.infused === "ice" && (f.inWater || this.hasWaterNearby(f.x, f.y, 46, false)) && !f.shielding && f.frozenTimer <= 0 && f.applyFrozen) {
             f.applyFrozen(0.75);
             this.addCallout(f.x, f.y - 72, "FROZEN!", "#0d4a6b", "#ccf2ff");
           }
@@ -2034,7 +2034,16 @@
             const other = piercer === a ? b : a;
             if (!other.pierceLight && (other.type === "water" || other.type === "dagger" || other.type === "air" || (piercer.type === "fire" && other.type === "fire"))) {
               other.dead = true;
-              this._spawnSparks(other.x, other.y, piercer.blueFlame ? EB.COLORS.blueFireCore : EB.COLORS.steel, 5);
+              if (piercer.type === "fire" && other.type === "water") {
+                const mx = (piercer.x + other.x) * 0.5;
+                const my = (piercer.y + other.y) * 0.5;
+                this._spawnSteamBurst(mx, my, 3);
+                this.stats.steam++;
+                EB.audio.reactionSteam();
+                this.addCallout(mx, my - 22, "STEAM!", "#2c4c63", "#eef7fc");
+              } else {
+                this._spawnSparks(other.x, other.y, piercer.blueFlame ? EB.COLORS.blueFireCore : EB.COLORS.steel, 5);
+              }
               continue;
             }
           }
@@ -2190,8 +2199,9 @@
             continue;
           }
 
-          // Don't hit self (or teammates in Co-op Platformer mode!)
+          // Don't hit self, purely decorative droplets, or teammates in Co-op Platformer mode!
           if (p.owner === f.index) continue;
+          if (p.owner === -1 && (p.damage || 0) <= 0) continue;
           if (this.noFriendlyFire && p.owner >= 0) continue;
           // Stationary resting pebbles on ground shouldn't hurt unless moving!
           const speed = Math.hypot(p.vx, p.vy);
@@ -2208,6 +2218,7 @@
           if (f.redirectTimer > 0 && f.config.id === "fire") {
             p.hitMap[f.index] = this.time;
             f.redirectTimer = 0;
+            f.iFrames = Math.max(f.iFrames, 0.22);
             const opp = fighters[1 - f.index];
             const ang = opp
               ? Math.atan2(opp.y - opp.height * 0.5 - p.y, opp.x - p.x)
@@ -2316,10 +2327,11 @@
                 p.dead = true;
               }
             } else if (shieldElem === "chi") {
-              // Juno's Acrobat Flip Guard: holding Left/Right chooses front-flip forward OR backflip away!
-              const flipDir = f.lastMoveDir !== 0 ? f.lastMoveDir : -kbDir;
+              // Juno's Acrobat Flip Guard: holding Left/Right chooses front-flip over shot OR backflip away!
+              const flipDir = f.lastMoveDir !== 0 ? f.lastMoveDir : kbDir;
               f.vx = flipDir * 295;
-              f.vy = Math.min(f.vy, flipDir === kbDir ? -255 : -195);
+              f.vy = Math.min(f.vy, flipDir === -kbDir ? -255 : -195);
+              f.onGround = false;
               f.flipAnim = 0.28;
               f.flipDir = flipDir;
               this._spawnSparks(p.x, p.y, EB.COLORS.chiLight, 5);
@@ -2330,6 +2342,26 @@
               } else {
                 p.dead = true;
               }
+            } else if (shieldElem === "earth" && (p.type === "dagger" || p.type === "boomerang" || p.type === "fan_blade")) {
+              // Petra's Metal Warp: blocking metal weapons with Earth stance bends & flings them right back!
+              const opp = fighters[1 - f.index];
+              const mAng = opp
+                ? Math.atan2(opp.y - opp.height * 0.5 - p.y, opp.x - p.x)
+                : (awayDir >= 0 ? 0 : Math.PI);
+              const spd = Math.max(540, Math.hypot(p.vx, p.vy) * 1.08);
+              p.vx = Math.cos(mAng) * spd;
+              p.vy = Math.sin(mAng) * spd - 45;
+              p.owner = f.index;
+              p.deflected = true;
+              if (p.type === "boomerang") {
+                p.returning = false;
+                p.age = 0.12;
+              }
+              this.stats.deflect++;
+              if (EB.audio.metalWarp) EB.audio.metalWarp();
+              this._spawnSparks(p.x, p.y, EB.COLORS.steel, 6);
+              this.addRing(f.x, f.y - 28, 92, EB.COLORS.steel, 3.2, 0.26);
+              this.addCallout(f.x, f.y - 76, "METAL WARP!", "#26332e", "#e4edf5");
             } else if (shieldElem === "water" && p.type === "fire") {
               p.dead = true;
               this._spawnSteamBurst(p.x, p.y, 3);
@@ -2404,7 +2436,7 @@
             if (p.type === "water") this.spawnPuddle(p.x, W.FLOOR_Y, 36, "water", -1);
             if (p.type === "lava") this.spawnPuddle(p.x, W.FLOOR_Y, 44, "lava", -1);
             // Maren's Ice Shard hitting a wet opponent triggers Flash-Freeze Ice Trap!
-            if (p.type === "ice" && (f.inWater || this.hasWaterNearby(f.x, f.y, 46)) && f.applyFrozen) {
+            if (p.type === "ice" && (f.inWater || this.hasWaterNearby(f.x, f.y, 46, false)) && f.applyFrozen) {
               f.applyFrozen(EB.FIGHTER_TUNING.FROZEN_TRAP_DURATION);
               this.addRing(f.x, f.y - 16, 46, EB.COLORS.ice, 3.6, 0.3);
               this.addCallout(f.x, f.y - 72, "FROZEN!", "#0d4a6b", "#ccf2ff");
@@ -2475,6 +2507,7 @@
                 vy: -130 - Math.random() * 60,
                 radius: 6,
                 damage: 0,
+                knockback: 0,
                 maxAge: 0.85,
               });
             }
@@ -2684,6 +2717,7 @@
                     vy: -170 - Math.random() * 90,
                     radius: 6.5,
                     damage: 0,
+                    knockback: 0,
                     maxAge: 0.95,
                   });
                 }
@@ -2829,6 +2863,7 @@
                   vy: -135 - Math.random() * 105,
                   radius: 6.5,
                   damage: 0,
+                  knockback: 0,
                   maxAge: 0.95,
                 });
               }
@@ -2937,6 +2972,7 @@
               const flipDir = f.lastMoveDir !== 0 ? f.lastMoveDir : kbDir;
               f.vx = flipDir * 285;
               f.vy = Math.min(f.vy, -210);
+              f.onGround = false;
               f.flipAnim = 0.26;
               f.flipDir = flipDir;
               this._spawnSparks(hitPt.x, hitPt.y, EB.COLORS.chiLight, 5);
@@ -3032,6 +3068,9 @@
     }
 
     spawnLightning(cfg) {
+      const telegraph = cfg && cfg.telegraph != null ? cfg.telegraph : 0.06;
+      const activeDur = cfg && cfg.activeDur != null ? cfg.activeDur : 0.16;
+      const defaultDur = telegraph + activeDur + 0.08;
       const bolt = Object.assign(
         {
           id: nextId++,
@@ -3041,8 +3080,9 @@
           damage: 13,
           knockback: 315,
           age: 0,
-          duration: 0.28,
-          telegraph: 0.06,
+          duration: defaultDur,
+          telegraph,
+          activeEnd: telegraph + activeDur,
           points: [],
           branches: [],
           jitterTimer: 0,
@@ -3056,6 +3096,9 @@
         },
         cfg
       );
+      if (bolt.duration < bolt.activeEnd + 0.04) {
+        bolt.duration = bolt.activeEnd + 0.06;
+      }
       this.lightnings.push(bolt);
       return bolt;
     }
@@ -3155,8 +3198,9 @@
           bolt.branches = branches;
         }
 
-        // Wait until brief 0.06s telegraph crackle finishes before discharging full voltage!
-        if (bolt.age < bolt.telegraph || bolt.age > 0.22) continue;
+        // Wait until telegraph crackle finishes before discharging full voltage!
+        const activeEnd = bolt.activeEnd != null ? bolt.activeEnd : bolt.telegraph + 0.16;
+        if (bolt.age < bolt.telegraph || bolt.age > activeEnd) continue;
 
         // 1. Stone Wall grounds the Lightning Bolt cleanly (superheating & chipping the rock!)
         if (blockedPillar && !bolt.hitPillars[blockedPillar.id]) {
@@ -3218,6 +3262,10 @@
           // KENJI LIGHTNING REDIRECTION! Catching Nova's Lightning blasts a supercharged bolt straight back!
           if (f.redirectTimer > 0 && f.config.id === "fire") {
             f.redirectTimer = 0;
+            f.iFrames = Math.max(f.iFrames, 0.24);
+            bolt.endX = f.x;
+            bolt.endY = f.y - f.height * 0.52;
+            bolt.age = Math.max(bolt.age, activeEnd + 0.01);
             const retAng = Math.atan2(ownerF.y - ownerF.height * 0.54 - (f.y - f.height * 0.56), ownerF.x - f.x);
             f.facing = ownerF.x >= f.x ? 1 : -1;
             f.castAnim = 0.3;
@@ -3251,6 +3299,7 @@
               const flipDir = f.lastMoveDir !== 0 ? f.lastMoveDir : kbDir;
               f.vx = flipDir * 285;
               f.vy = Math.min(f.vy, -210);
+              f.onGround = false;
               f.flipAnim = 0.26;
               f.flipDir = flipDir;
               this._spawnSparks(hitPt.x, hitPt.y, EB.COLORS.lightning, 6);
@@ -3553,7 +3602,7 @@
           ownerF.chi = Math.min(EB.FIGHTER_TUNING.CHI_MAX, ownerF.chi + EB.FIGHTER_TUNING.BOOMERANG_CATCH_CHI);
           ownerF.shieldEnergy = Math.min(EB.FIGHTER_TUNING.SHIELD_MAX_ENERGY, ownerF.shieldEnergy + 0.4);
           ownerF.bendCooldown = 0;
-          if (p.scoredHit) {
+          if (p.scoredHit && ownerF.config.id === "boomerang") {
             ownerF.cleaveBuffTimer = EB.FIGHTER_TUNING.CLEAVE_BUFF_DURATION;
             this.addCallout(tx, ty - 42, "CLEAVE READY!", "#e6f0ff", "#3b4668");
           }
@@ -3730,7 +3779,7 @@
               f.parryBoostTimer = EB.FIGHTER_TUNING.PARRY_BOOST_DURATION;
               f.riposteTimer = EB.FIGHTER_TUNING.RIPOSTE_DURATION;
               f.chi = Math.min(EB.FIGHTER_TUNING.CHI_MAX, f.chi + 12);
-              const throwDir = -kbDir;
+              const throwDir = kbDir;
               const destX = Math.max(W.WALL_LEFT + ownerF.radius + 6, Math.min(W.WALL_RIGHT - ownerF.radius - 6, f.x + throwDir * 56));
               ownerF.x = destX;
               ownerF.y = Math.min(ownerF.y, f.y - 12);
@@ -3745,6 +3794,7 @@
               const flipDir = f.lastMoveDir !== 0 ? f.lastMoveDir : kbDir;
               f.vx = flipDir * 285;
               f.vy = Math.min(f.vy, -210);
+              f.onGround = false;
               f.flipAnim = 0.26;
               f.flipDir = flipDir;
             }

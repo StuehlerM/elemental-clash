@@ -296,10 +296,10 @@
         this.vx = kbX * kbScale;
         this.vy = Math.min(this.vy, kbY * (isHeavyEarth ? 0.86 : 1.0));
         this.onGround = false;
+        this.stompDiving = false;
       } else {
         this.vx += kbX * 0.22;
       }
-      this.stompDiving = false;
       this.waterHealing = false;
       this.waterHealTime = 0;
       this.scaleX = 1.24;
@@ -752,7 +752,11 @@
           const targetVx = moveDir * this.config.speed * speedMult;
           // Maren skates cleanly on Ice and Zephyr's Air Scooter ignores ice slip!
           const slipsOnIce = this.onIce && !this.shielding && this.config.id !== "water" && !this.airScooterActive;
-          const accel = this.onGround ? (slipsOnIce ? 6.5 : 22) : 13;
+          const accel = this.flipAnim > 0
+            ? (moveDir !== 0 ? 10 : 2.5)
+            : this.onGround
+              ? (slipsOnIce ? 6.5 : 22)
+              : 13;
           this.vx += (targetVx - this.vx) * Math.min(1, accel * dt);
         }
 
@@ -1072,6 +1076,8 @@
               const pushDir = dx >= 0 ? 1 : -1;
               f.vx = pushDir * 310;
               f.vy = Math.min(f.vy, -195);
+              f.onGround = false;
+              f.hitstun = Math.max(f.hitstun, 0.12);
               world.addRing(f.x, f.y - 26, 36, EB.COLORS.waterLight, 3, 0.24);
             }
           }

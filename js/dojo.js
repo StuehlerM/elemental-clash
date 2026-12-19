@@ -31,9 +31,9 @@
   // Per-fighter adaptive Dojo configurations: terrain, sparring partner, drill script & 5 live skills!
   EB.DOJO_CONFIGS = {
     water: {
-      subtitle: "Water Basin · Ice Strip · Flame Sparring",
-      setupDesc: "Spawns a central Water Basin, Glacial Ice strip, and a Flame sparring bot that steps into water and lobs fireballs.",
-      dummyCharId: "fire",
+      subtitle: "Water Basin · Ice Strip · Boulder Sparring",
+      setupDesc: "Spawns a central Water Basin, Glacial Ice strip, and a Stone sparring bot that steps into water and lobs boulders for Octopus Parry.",
+      dummyCharId: "earth",
       startHpRatio: 0.68,
       p1Spawn: { x: 260, y: 580 },
       p2Spawn: { x: 760, y: 580 },
@@ -58,7 +58,7 @@
       dummyCharId: "bluefire",
       startHpRatio: 1.0,
       p1Spawn: { x: 280, y: 580 },
-      p2Spawn: { x: 880, y: 580 },
+      p2Spawn: { x: 820, y: 580 },
       waterPool: null,
       icePool: { x: 780, w: 300, y: 612, depth: 18 },
       platforms: [
@@ -145,7 +145,7 @@
       dummyCharId: "chi",
       startHpRatio: 1.0,
       p1Spawn: { x: 340, y: 580 },
-      p2Spawn: { x: 760, y: 580 },
+      p2Spawn: { x: 620, y: 580 },
       waterPool: null,
       icePool: null,
       platforms: [
@@ -166,8 +166,8 @@
       setupDesc: "Raises a Stone Wall for Trick Shot bank bounces and Starsteel Cleave shattering, with a dummy lobbing stones at Iron Brace.",
       dummyCharId: "earth",
       startHpRatio: 1.0,
-      p1Spawn: { x: 280, y: 580 },
-      p2Spawn: { x: 780, y: 580 },
+      p1Spawn: { x: 240, y: 580 },
+      p2Spawn: { x: 920, y: 580 },
       waterPool: null,
       icePool: null,
       platforms: [
@@ -400,31 +400,32 @@
         if (!hasLava) {
           world.spawnPuddle(620, W.FLOOR_Y, 155, "lava", -1);
         }
-        // Gently dispense slow-hovering elemental orbs mid-arena for Elemental Cyclone infusion!
+        // Gently dispense hovering elemental orbs beside the Lava Strip for Elemental Cyclone infusion!
         const orbCount = world.particles.filter(
           (p) => !p.dead && p.owner === -1 && (p.type === "fire" || p.type === "water" || p.type === "ice")
         ).length;
         if (orbCount < 2) {
           const types = ["fire", "water", "ice"];
-          const pick = types[Math.floor(world.time * 0.7) % types.length];
+          const pick = types[Math.floor(world.time * 0.7 + orbCount) % types.length];
+          const orbX = orbCount === 0 ? 455 : 785;
           world.spawnParticle({
             type: pick,
             owner: -1,
-            x: 560 + (Math.random() - 0.5) * 160,
-            y: W.FLOOR_Y - 68,
-            vx: (Math.random() - 0.5) * 20,
-            vy: pick === "fire" ? 0 : -45,
-            gravityScale: pick === "fire" ? 0 : 0.08,
+            x: orbX,
+            y: W.FLOOR_Y - 76,
+            vx: 0,
+            vy: 0,
+            gravityScale: 0,
             radius: 13,
             damage: 0,
-            maxAge: 4.5,
+            maxAge: 6.5,
           });
         }
       } else if (id === "boomerang") {
-        // Keep a standing Stone Wall on the right for Trick Shot bank bounces & Starsteel Cleave!
+        // Keep a standing Stone Wall on the left-center (x=500) for Trick Shot bank bounces & Starsteel Cleave, leaving a wide open lane to the dummy!
         const hasWall = world.pillars.some((pl) => !pl.dead && pl.owner === 1);
         if (!hasWall) {
-          const pl = world.spawnPillar(960, W.FLOOR_Y, 1, 960, 1);
+          const pl = world.spawnPillar(500, W.FLOOR_Y, 1, 500, 1);
           pl.maxAge = 24;
           pl.hp = 32;
         }
@@ -463,22 +464,22 @@
       const dist = Math.abs(dx);
       const dirToP1 = dx >= 0 ? 1 : -1;
 
-      // 1. Maren Dojo: Flame bot steps near water pool & occasionally lobs a slow fireball
+      // 1. Maren Dojo: Stone bot steps through the water pool & lobs stones (great for Flash-Freeze & Octopus Parry!)
       if (id === "water") {
-        const targetX = 680 + Math.sin(world.time * 0.9) * 90;
+        const targetX = 640 + Math.sin(world.time * 0.9) * 100;
         const move = Math.abs(dummy.x - targetX) > 22 ? Math.sign(targetX - dummy.x) : 0;
         if (this.drillTimer <= 0) {
-          this.drillTimer = 3.2;
-          this._lobTrainingShot(world, dummy, p1, "fire", 420);
+          this.drillTimer = 3.0;
+          this._lobTrainingShot(world, dummy, p1, "stone", 430);
         }
         return { left: move < 0, right: move > 0, up: false, down: false, bend: false };
       }
 
       // 2. Kenji Dojo: Nova fires a telegraphed Lightning Bolt every ~3.4s for Lightning Redirection!
       if (id === "fire") {
-        const anchorX = 880;
+        const anchorX = 820;
         const move = Math.abs(dummy.x - anchorX) > 36 ? Math.sign(anchorX - dummy.x) : 0;
-        if (this.drillTimer <= 0 && dist < 620) {
+        if (this.drillTimer <= 0 && dist < 640) {
           this.drillTimer = 3.4;
           const ang = Math.atan2(p1.y - p1.height * 0.56 - (dummy.y - dummy.height * 0.56), p1.x - dummy.x);
           dummy.aimAngle = ang;
@@ -488,7 +489,7 @@
           world.spawnLightning({
             owner: dummy.index,
             angle: ang,
-            length: 560,
+            length: 620,
             damage: 10,
             knockback: 260,
             telegraph: 0.34, // Generous readable telegraph for practicing Redirection!
@@ -508,9 +509,9 @@
         return { left: move < 0, right: move > 0, up: false, down: false, bend: false };
       }
 
-      // 4. Petra Dojo: Grounded Vesper dummy stays on floor (for Seismic Sense!) & throws knives (for Metal Warp!)
+      // 4. Petra Dojo: Grounded Vesper dummy stays on floor inside Seismic Sense range & throws knives (Metal Warp!)
       if (id === "earth") {
-        const anchorX = 690 + Math.sin(world.time * 0.6) * 65;
+        const anchorX = 590 + Math.sin(world.time * 0.6) * 55;
         const move = Math.abs(dummy.x - anchorX) > 26 ? Math.sign(anchorX - dummy.x) : 0;
         if (this.drillTimer <= 0) {
           this.drillTimer = 2.9;
@@ -533,13 +534,13 @@
       // 6. Satsuki Dojo: Alternates Melee Rush (Judo Throw!) and Shot (Jade Parry -> Riposte!)
       if (id === "fan") {
         if (this.dummyApproachTimer > 0) {
-          if (dist < 105) {
+          if (dist < 105 && dummy.bendCooldown <= 0 && dummy.hitstun <= 0) {
             this.dummyApproachTimer = 0;
             return { left: false, right: false, up: false, down: false, bend: true, bendTap: true };
           }
           return { left: dirToP1 < 0, right: dirToP1 > 0, up: false, down: false, bend: false };
         }
-        const anchorX = 760;
+        const anchorX = 620;
         const move = Math.abs(dummy.x - anchorX) > 34 ? Math.sign(anchorX - dummy.x) : 0;
         if (this.drillTimer <= 0) {
           this.drillTimer = 3.1;
@@ -554,9 +555,9 @@
         return { left: move < 0, right: move > 0, up: false, down: false, bend: false };
       }
 
-      // 7. Torin Dojo: Stands cleanly near Stone Wall, occasionally lobs slow stone for Iron Brace
+      // 7. Torin Dojo: Stands cleanly on the open right lane, occasionally lobs slow stone for Iron Brace
       if (id === "boomerang") {
-        const anchorX = 780;
+        const anchorX = 920;
         const move = Math.abs(dummy.x - anchorX) > 32 ? Math.sign(anchorX - dummy.x) : 0;
         if (this.drillTimer <= 0) {
           this.drillTimer = 3.4;
