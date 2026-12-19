@@ -38,6 +38,7 @@
       if (this.arena.waterPool) {
         const wp = this.arena.waterPool;
         this.puddles.push({
+          id: nextId++,
           x: wp.x + wp.w * 0.5,
           y: W.FLOOR_Y,
           w: wp.w,
@@ -54,6 +55,7 @@
       if (this.arena.icePool) {
         const ip = this.arena.icePool;
         this.puddles.push({
+          id: nextId++,
           x: ip.x + ip.w * 0.5,
           y: W.FLOOR_Y,
           w: ip.w,
@@ -115,8 +117,12 @@
           cy = Math.max(70, cy - 28);
         }
       }
+      const rightBound = this.worldRight || W.WALL_RIGHT;
+      const clampedX = this.isPlatformer
+        ? Math.max(100, Math.min(rightBound - 60, x))
+        : Math.max(100, Math.min(W.WIDTH - 100, x));
       this.callouts.push({
-        x: Math.max(100, Math.min(W.WIDTH - 100, x)),
+        x: clampedX,
         y: cy,
         vy: -42,
         text,
@@ -128,11 +134,15 @@
     }
 
     spawnParticle(cfg) {
-      // Soft cap: recycle oldest decorative/steam/spark first so gameplay rocks/shots stay crisp
+      // Soft cap: mark oldest recyclable spark/steam dead without splicing mid-loop (compacted at end of step)
       if (this.particles.length >= W.MAX_PARTICLES) {
-        let dropIdx = this.particles.findIndex((p) => p.type === "spark" || p.type === "steam");
-        if (dropIdx === -1) dropIdx = 0;
-        this.particles.splice(dropIdx, 1);
+        const recyclable = this.particles.find((p) => !p.dead && (p.type === "spark" || p.type === "steam"));
+        if (recyclable) {
+          recyclable.dead = true;
+        } else if (this.particles.length >= W.MAX_PARTICLES + 40) {
+          const fallback = this.particles.find((p) => !p.dead && p.type !== "boomerang");
+          if (fallback) fallback.dead = true;
+        }
       }
 
       const defaults = this._defaultsForType(cfg.type);
@@ -324,8 +334,10 @@
     }
 
     spawnPuddle(x, y, w, type, owner = -1, phaseCycles = 0) {
-      // Merge with existing nearby puddle of the same type on the same surface
+      const rightBound = this.worldRight || W.WALL_RIGHT;
+      // Merge with existing nearby puddle of the same type or react with opposite-element puddle
       for (const pd of this.puddles) {
+        if (!pd.permanent && pd.age >= pd.maxAge) continue;
         if (Math.abs(pd.y - y) < 8 && Math.abs(pd.x - x) < (pd.w + w) * 0.48) {
           if (pd.type === type) {
             if (!pd.permanent) {
@@ -333,6 +345,35 @@
               pd.age = Math.max(0, pd.age - 1.5);
             }
             return pd;
+          }
+          if (type === "water" && pd.type === "lava") {
+            this._quenchLavaPuddle(pd);
+            return null;
+          }
+          if (type === "lava" && pd.type === "water") {
+            this._spawnSteamBurst(x, y - 12, 3);
+            this.spawnParticle({
+              type: "stone",
+              owner: -1,
+              x,
+              y: y - 12,
+              vx: (Math.random() - 0.5) * 140,
+              vy: -170 - Math.random() * 90,
+              radius: 9 + Math.random() * 3,
+              mass: 1.5,
+              damage: 5,
+              shatterable: false,
+              maxAge: 4.5,
+            });
+            this.stats.stone++;
+            this.stats.steam++;
+            EB.audio.reactionStone();
+            this.addCallout(x, y - 34, "STONE!", "#f5f5f5", "#5c564f");
+            return null;
+          }
+          if (type === "lava" && pd.type === "ice") {
+            this._meltIcePuddle(pd);
+            return null;
           }
         }
       }
@@ -342,7 +383,8 @@
         if (idx !== -1) this.puddles.splice(idx, 1);
       }
       const pd = {
-        x: Math.max(W.WALL_LEFT + w * 0.5, Math.min(W.WALL_RIGHT - w * 0.5, x)),
+        id: nextId++,
+        x: Math.max(W.WALL_LEFT + w * 0.5, Math.min(rightBound - w * 0.5, x)),
         y,
         w,
         type,
@@ -360,9 +402,10 @@
 
     spawnGroundCrack(x, y, width = 44) {
       if (this.groundCracks.length > 14) this.groundCracks.shift();
+      const rightBound = this.worldRight || W.WALL_RIGHT;
       this.groundCracks.push({
         id: nextId++,
-        x: Math.max(W.WALL_LEFT + 22, Math.min(W.WALL_RIGHT - 22, x)),
+        x: Math.max(W.WALL_LEFT + 22, Math.min(rightBound - 22, x)),
         y,
         width,
         age: 0,
@@ -397,7 +440,8 @@
     }
 
     spawnRisingRock(cfg) {
-      const clampedX = Math.max(W.WALL_LEFT + cfg.radius + 8, Math.min(W.WALL_RIGHT - cfg.radius - 8, cfg.groundX));
+      const rightBound = this.worldRight || W.WALL_RIGHT;
+      const clampedX = Math.max(W.WALL_LEFT + cfg.radius + 8, Math.min(rightBound - cfg.radius - 8, cfg.groundX));
       this.spawnGroundCrack(clampedX, cfg.surfaceY, cfg.charged ? 58 : cfg.erupting ? 52 : 42);
       // Puff of earthy pebbles & dust popping up out of the non-destructible ground!
       for (let i = 0; i < (cfg.charged ? 7 : 5); i++) {
@@ -458,10 +502,13 @@
       const rightBound = this.worldRight || W.WALL_RIGHT;
       let clampedX = Math.max(W.WALL_LEFT + halfW, Math.min(rightBound - halfW, x));
 
-      // Anchor cleanly onto an elevated platform if raised on one (never floating past the edge!)
-      if (groundY < W.FLOOR_Y - 2) {
+      // Anchor cleanly onto an elevated platform or platformer solid island (never floating past the edge!)
+      if (this.isPlatformer || groundY < W.FLOOR_Y - 2) {
         let bestPlat = null;
-        for (const plat of this.arena.platforms) {
+        const candidates = this.isPlatformer
+          ? [...(this.solids || []), ...(this.arena.platforms || [])]
+          : this.arena.platforms;
+        for (const plat of candidates) {
           if (Math.abs(plat.y - groundY) > 6) continue;
           const refX = ownerX != null ? ownerX : x;
           if (refX >= plat.x - 16 && refX <= plat.x + plat.w + 16) {
@@ -471,7 +518,7 @@
         }
         if (bestPlat) {
           const minPlatX = Math.max(W.WALL_LEFT + halfW, bestPlat.x + halfW);
-          const maxPlatX = Math.min(W.WALL_RIGHT - halfW, bestPlat.x + bestPlat.w - halfW);
+          const maxPlatX = Math.min(rightBound - halfW, bestPlat.x + bestPlat.w - halfW);
           if (clampedX >= minPlatX && clampedX <= maxPlatX) {
             supportPlat = bestPlat;
             finalGroundY = bestPlat.y;
@@ -485,7 +532,15 @@
               supportPlat = bestPlat;
               finalGroundY = bestPlat.y;
               clampedX = minPlatX;
+            } else if (this.isPlatformer && maxPlatX >= minPlatX) {
+              supportPlat = bestPlat;
+              finalGroundY = bestPlat.y;
+              clampedX = Math.max(minPlatX, Math.min(maxPlatX, clampedX));
             }
+          } else if (this.isPlatformer && maxPlatX >= minPlatX) {
+            supportPlat = bestPlat;
+            finalGroundY = bestPlat.y;
+            clampedX = Math.max(minPlatX, Math.min(maxPlatX, clampedX));
           }
         }
       }
@@ -536,10 +591,11 @@
     _pillarHasRoomToSlide(pl, dir) {
       const halfW = pl.w * 0.5;
       const minClear = 12;
+      const worldRight = this.worldRight || W.WALL_RIGHT;
       if (dir > 0) {
         const rightBound = pl.platform
-          ? Math.min(W.WALL_RIGHT - halfW, pl.platform.x + pl.platform.w - halfW)
-          : W.WALL_RIGHT - halfW;
+          ? Math.min(worldRight - halfW, pl.platform.x + pl.platform.w - halfW)
+          : worldRight - halfW;
         if (rightBound - pl.x < minClear) return false;
       } else {
         const leftBound = pl.platform
@@ -666,6 +722,7 @@
         // Lift slightly off the surface so the kicked rock launches cleanly without floor drag
         rock.y = Math.min(rock.y, ownerFighter.y - rock.radius - 6);
         rock.onGround = false;
+        rock.kickedFromGround = true;
         rock.owner = ownerFighter.index;
         rock.hitMap = {};
         rock.deflected = false;
@@ -843,8 +900,23 @@
       }
     }
 
+    _deflectProjectile(p, newOwner, vx, vy) {
+      p.vx = vx;
+      p.vy = vy;
+      p.owner = newOwner;
+      p.deflected = true;
+      p.hitMap = {};
+      p.age = Math.min(p.age, 0.12);
+      if (p.type === "boomerang") {
+        p.returning = false;
+        p.recalled = false;
+        p.returnTime = 0.58;
+      }
+    }
+
     hasWaterNearby(x, y, radius = 145, includeIce = true) {
       for (const pd of this.puddles) {
+        if (!pd.permanent && pd.age >= pd.maxAge) continue;
         if (pd.type !== "water" && !(includeIce && pd.type === "ice")) continue;
         if (Math.abs(pd.x - x) <= pd.w * 0.5 + radius && Math.abs(pd.y - y) <= radius) return true;
       }
@@ -923,9 +995,9 @@
       }
       // Shockwave hits nearby grounded opponents!
       for (const f of fighters || []) {
-        if (!f || this.noFriendlyFire || f.index === fighter.index) continue;
+        if (!f || this.noFriendlyFire || f.inBubble || f.index === fighter.index) continue;
         const dx = f.x - fighter.x;
-        if (Math.abs(dx) <= 142 && Math.abs(f.y - fighter.y) <= 68) {
+        if (Math.abs(dx) <= 142 && (f.onGround || Math.abs(f.y - fighter.y) <= 40)) {
           const dir = dx >= 0 ? 1 : -1;
           if (f.shielding) {
             f.blockHit(0.32, dir * 340);
@@ -947,30 +1019,30 @@
             ? Math.atan2(opponent.y - opponent.height * 0.5 - p.y, opponent.x - p.x)
             : (p.x >= fighter.x ? 0 : Math.PI);
           const spd = Math.max(540, Math.hypot(p.vx, p.vy) * 1.08);
-          p.vx = Math.cos(ang) * spd;
-          p.vy = Math.sin(ang) * spd - 45;
-          p.owner = fighter.index;
-          p.deflected = true;
-          if (p.type === "boomerang") {
-            p.returning = false;
-            p.age = 0.12;
-          }
+          this._deflectProjectile(
+            p,
+            fighter.index,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd - (p.sleeveArrow ? 0 : 45)
+          );
           this._spawnSparks(p.x, p.y, EB.COLORS.steel, 6);
           warped = true;
         }
       }
       // Also rip any stuck metal blades off Petra's Stone Walls and fling them back!
       for (const sb of this.stuckBlades) {
-        if (!sb.pillarRef || sb.pillarRef.owner !== fighter.index) continue;
+        if (!sb.pillarRef || sb.pillarRef.dead || sb.age >= sb.maxAge || sb.pillarRef.owner !== fighter.index) continue;
         sb.age = sb.maxAge + 1;
         const ang = opponent
           ? Math.atan2(opponent.y - opponent.height * 0.5 - sb.y, opponent.x - sb.x)
           : (fighter.facing >= 0 ? 0 : Math.PI);
+        const sx = sb.x + Math.cos(ang) * 14;
+        const sy = sb.y + Math.sin(ang) * 14;
         this.spawnParticle({
           type: "dagger",
           owner: fighter.index,
-          x: sb.x,
-          y: sb.y,
+          x: sx,
+          y: sy,
           vx: Math.cos(ang) * 820,
           vy: Math.sin(ang) * 820,
           radius: 11,
@@ -979,7 +1051,7 @@
           pins: false,
           rotation: ang,
         });
-        this._spawnSparks(sb.x, sb.y, EB.COLORS.steel, 5);
+        this._spawnSparks(sx, sy, EB.COLORS.steel, 5);
         warped = true;
       }
       if (warped) {
@@ -1018,7 +1090,7 @@
 
       // Flash-Freeze trap on wet opponents caught inside Frost Pulse!
       for (const f of fighters || []) {
-        if (!f || this.noFriendlyFire || f.index === owner) continue;
+        if (!f || this.noFriendlyFire || f.inBubble || f.index === owner) continue;
         const dist = Math.hypot(f.x - x, f.y - f.height * 0.5 - y);
         if (dist <= radius + 24 && (f.inWater || this.hasWaterNearby(f.x, f.y, 46, false))) {
           if (f.applyFrozen && !f.shielding) {
@@ -1066,6 +1138,7 @@
         (p) => !p.dead && (p.type === "water" || p.type === "ice")
       ).length;
       for (const pd of this.puddles) {
+        if (!pd.permanent && pd.age >= pd.maxAge) continue;
         if (Math.abs(pd.x - x) < pd.w * 0.5 + radius && Math.abs(pd.y - y) < radius + 30) {
           if (pd.type === "water") {
             if (pd.permanent && pd.baseType === "ice") {
@@ -1074,7 +1147,8 @@
               frozeAny = true;
             } else if (pd.permanent) {
               // Only pop ice chunks when newly freezing an unfrozen pool (and stay safely capped!)
-              if (pd.freezeTimer <= 0 && activeWaterIce < 20) {
+              const wasFrozen = pd.freezeTimer > 0;
+              if (!wasFrozen && activeWaterIce < 20) {
                 for (let i = -1; i <= 1; i++) {
                   this.spawnParticle({
                     type: "ice",
@@ -1090,7 +1164,8 @@
                 }
               }
               pd.freezeTimer = 3.5;
-              frozeAny = true;
+              pd.type = "ice";
+              if (!wasFrozen) frozeAny = true;
             } else if ((pd.phaseCooldown || 0) <= 0.15) {
               pd.phaseCycles = (pd.phaseCycles || 0) + 1;
               pd.phaseCooldown = 0.35;
@@ -1103,6 +1178,8 @@
               }
               frozeAny = true;
             }
+          } else if (pd.type === "ice" && pd.permanent && pd.baseType === "water") {
+            pd.freezeTimer = Math.max(pd.freezeTimer, 3.5);
           } else if (pd.type === "lava") {
             this._quenchLavaPuddle(pd);
           }
@@ -1113,45 +1190,6 @@
         this.stats.freeze++;
         EB.audio.reactionFreeze();
         this.addCallout(x, y - 34, "FREEZE!", "#134b66", "#bfefff");
-      }
-    }
-
-    triggerHeatPulse(x, y, radius, owner) {
-      this.addRing(x, y, radius, EB.COLORS.fire, 4, 0.32);
-      // Snapshot count so freshly melted water isn't immediately vaporized in the same pulse
-      const particleCount = this.particles.length;
-      for (let idx = 0; idx < particleCount; idx++) {
-        const p = this.particles[idx];
-        if (p.dead) continue;
-        const d = Math.hypot(p.x - x, p.y - y);
-        if (d > radius + p.radius) continue;
-        if (p.type === "water") {
-          p.dead = true;
-          this._spawnSteamBurst(p.x, p.y, 2);
-          this.stats.steam++;
-          EB.audio.reactionSteam();
-          this.addCallout(p.x, p.y - 24, "STEAM!", "#2c4c63", "#eef7fc");
-        } else if (p.type === "ice") {
-          if (p.phaseCooldown > 0.15) continue;
-          this._meltIceToWater(p);
-        } else if (p.type === "stone") {
-          p.heat += 0.6;
-          this._spawnSparks(p.x, p.y, EB.COLORS.fireCore, 4);
-          if (p.heat >= 1.0) this._meltStoneToLava(p, owner);
-        }
-      }
-      for (const pd of this.puddles) {
-        if (Math.abs(pd.x - x) < pd.w * 0.5 + radius && Math.abs(pd.y - y) < radius + 30) {
-          if (pd.type === "water") {
-            this._spawnSteamBurst(x, pd.y - 12, 2);
-            this.stats.steam++;
-            EB.audio.reactionSteam();
-            this.addCallout(x, pd.y - 34, "STEAM!", "#2c4c63", "#eef7fc");
-          } else if (pd.type === "ice") {
-            if (!pd.permanent && (pd.phaseCooldown || 0) > 0.15) continue;
-            this._meltIcePuddle(pd);
-          }
-        }
       }
     }
 
@@ -1168,17 +1206,19 @@
         const nx = dist > 2 ? dx / dist : dirX;
         const ny = dist > 2 ? dy / dist : -0.35;
         const impulse = 560 / Math.max(0.5, Math.sqrt(p.mass));
-        p.vx = nx * impulse + dirX * 160;
-        p.vy = ny * impulse - 110;
-        if (p.owner !== owner && p.owner !== -1) {
-          p.owner = owner;
-          p.deflected = true;
+        const nvx = nx * impulse + dirX * 160;
+        const nvy = ny * impulse - 110;
+        if (p.owner !== owner && p.owner !== -1 && !(this.noFriendlyFire && p.owner >= 0)) {
+          this._deflectProjectile(p, owner, nvx, nvy);
           deflected = true;
+        } else {
+          p.vx = nvx;
+          p.vy = nvy;
         }
       }
 
       for (const f of fighters) {
-        if (f.index === owner) continue;
+        if (this.noFriendlyFire || f.inBubble || f.index === owner) continue;
         const dx = f.x - x;
         const dy = f.y - f.height * 0.5 - y;
         const dist = Math.hypot(dx, dy);
@@ -1191,7 +1231,7 @@
 
       // Air Bubble pulse can also deflect an incoming sliding Stone Wall right back!
       for (const pl of this.pillars) {
-        if (pl.dead || !pl.sliding || pl.pushOwner === owner) continue;
+        if (this.noFriendlyFire || pl.dead || !pl.sliding || pl.pushOwner === owner) continue;
         const dist = Math.hypot(pl.x - x, pl.groundY - pl.h * 0.5 - y);
         if (dist < radius + pl.w * 0.6) {
           const newDir = pl.x >= x ? 1 : -1;
@@ -1286,6 +1326,7 @@
     }
 
     _meltStoneToLava(stoneP, fireOwner) {
+      if (stoneP.dead) return;
       const wasLarge = stoneP.radius >= 19;
       stoneP.dead = true;
       const count = wasLarge ? 2 : 1;
@@ -1308,7 +1349,7 @@
       this.addCallout(stoneP.x, stoneP.y - 26, "LAVA!", "#fff7e0", "#e64a19");
     }
 
-    _meltIceToWater(iceP) {
+    _meltIceToWater(iceP, silentExpiry = false) {
       if (iceP.dead) return;
       iceP.dead = true;
       // Strict 1-to-1 mass conservation + slight steam evaporation so freeze/melt can NEVER multiply water!
@@ -1329,16 +1370,22 @@
           phaseCooldown: 0.45,
         });
       }
-      this._spawnSteamBurst(iceP.x, iceP.y - 6, 1);
-      this.stats.melt++;
-      EB.audio.reactionMelt();
-      this.addCallout(iceP.x, iceP.y - 24, "MELT!", "#0d4a6b", "#a9e4ff");
+      if (!silentExpiry) {
+        this._spawnSteamBurst(iceP.x, iceP.y - 6, 1);
+        this.stats.melt++;
+        EB.audio.reactionMelt();
+        this.addCallout(iceP.x, iceP.y - 24, "MELT!", "#0d4a6b", "#a9e4ff");
+      }
     }
 
     _meltIcePuddle(pd) {
       pd.type = "water";
       if (pd.permanent) {
-        pd.meltTimer = 6.5;
+        if (pd.baseType === "water") {
+          pd.freezeTimer = 0;
+        } else {
+          pd.meltTimer = 6.5;
+        }
       } else {
         pd.phaseCycles = (pd.phaseCycles || 0) + 1;
         pd.phaseCooldown = 0.35;
@@ -1365,7 +1412,12 @@
       // 2. Update puddles
       for (const pd of this.puddles) {
         if (pd.permanent) {
-          if (pd.freezeTimer > 0) pd.freezeTimer = Math.max(0, pd.freezeTimer - dt);
+          if (pd.freezeTimer > 0) {
+            pd.freezeTimer = Math.max(0, pd.freezeTimer - dt);
+            if (pd.freezeTimer === 0 && pd.baseType === "water") {
+              pd.type = "water";
+            }
+          }
           if (pd.meltTimer > 0) {
             pd.meltTimer = Math.max(0, pd.meltTimer - dt);
             if (pd.meltTimer === 0 && pd.baseType === "ice") {
@@ -1421,7 +1473,7 @@
 
         // Ice gradually melts into water at end of life!
         if (p.type === "ice" && p.age >= p.maxAge) {
-          this._meltIceToWater(p);
+          this._meltIceToWater(p, true);
           continue;
         }
         if (p.age >= p.maxAge) {
@@ -1465,6 +1517,7 @@
         // Torin's Boomerang curves smoothly outbound -> back to his hand!
         if (p.type === "boomerang") {
           this._stepBoomerangMotion(p, dt, fighters);
+          if (p.dead) continue;
         }
 
         const prevY = p.y;
@@ -1481,9 +1534,9 @@
         }
         p.onGround = false;
 
+        this._resolvePuddleCollision(p);
         this._resolveWorldCollision(p, prevY);
         this._resolvePillarCollision(p);
-        this._resolvePuddleCollision(p);
       }
 
       // 4. Pairwise Elemental Chemistry & Solid Collisions
@@ -1591,9 +1644,8 @@
           const pullX = -dx / dist;
           other.vx += (swirlX * 420 + pullX * 260 + cyc.vx * 0.4) * (falloff / massDiv) * dt * 5;
           other.vy += (-620 * falloff / massDiv) * dt * 4.5;
-          if (other.owner !== cyc.owner && other.owner !== -1) {
-            other.owner = cyc.owner;
-            other.deflected = true;
+          if (other.owner !== cyc.owner && other.owner !== -1 && !(this.noFriendlyFire && other.owner >= 0)) {
+            this._deflectProjectile(other, cyc.owner, other.vx, other.vy);
           }
         }
       }
@@ -1619,7 +1671,8 @@
           }
         } else if (cyc.infused === "water") {
           for (const pd of this.puddles) {
-            if (pd.type === "lava" && Math.abs(pd.x - cyc.x) < pd.w * 0.5 + 52) {
+            if (!pd.permanent && pd.age >= pd.maxAge) continue;
+            if (pd.type === "lava" && Math.abs(pd.x - cyc.x) < pd.w * 0.5 + 52 && Math.abs(cyc.y - pd.y) < 130) {
               this._quenchLavaPuddle(pd);
             }
           }
@@ -1627,7 +1680,7 @@
       }
 
       for (const f of fighters) {
-        if (f.index === cyc.owner) continue;
+        if (this.noFriendlyFire || f.inBubble || f.index === cyc.owner) continue;
         const dx = f.x - cyc.x;
         const dy = f.y - f.height * 0.5 - cyc.y;
         const dist = Math.hypot(dx, dy);
@@ -1842,27 +1895,26 @@
 
         if (p.type === "fire") {
           pl.heat += p.blueFlame ? (p.lance ? 1.05 : 0.8) : p.charged ? 0.55 : 0.34;
-          pl.hp -= p.lance ? 12 : 5;
+          if (p.owner !== pl.owner) pl.hp -= p.lance ? 12 : 5;
           this._spawnSparks(cx, cy, p.blueFlame ? EB.COLORS.blueFireCore : EB.COLORS.fireCore, 5);
           p.dead = true;
           return;
         } else if (p.type === "water") {
-          pl.heat = Math.max(0, pl.heat - 0.35);
           if (pl.heat > 0.2) this._spawnSteamBurst(cx, cy, 1);
-          p.vx = -p.vx * 0.35;
-          p.vy = -100;
+          pl.heat = Math.max(0, pl.heat - 0.35);
           p.dead = true;
           return;
         } else if (p.type === "lava") {
           pl.heat += 0.65;
-          pl.hp -= 8;
+          if (p.owner !== pl.owner) pl.hp -= 8;
           p.dead = true;
           return;
         } else if (p.type === "air") {
-          pl.hp -= 4;
+          if (p.owner !== pl.owner) pl.hp -= 4;
           p.dead = true;
           return;
         } else if (p.type === "dagger") {
+          if (p.owner === pl.owner) continue;
           pl.hp -= 4;
           pl.hitFlash = 0.1;
           this.spawnStuckBlade(cx, cy, p.rotation, pl, p.pins, p.owner, false);
@@ -1871,7 +1923,7 @@
           p.dead = true;
           return;
         } else if (p.type === "boomerang") {
-          pl.hp -= 6;
+          if (p.owner !== pl.owner) pl.hp -= 6;
           pl.hitFlash = 0.14;
           p.x = p.x < pl.x ? left - p.radius : right + p.radius;
           if (!p.returning && (p.ricochetsLeft || 0) > 0) {
@@ -1893,7 +1945,7 @@
           EB.audio.rockBounce(0.6);
           return;
         } else if (p.type === "fan_blade") {
-          pl.hp -= 9;
+          if (p.owner !== pl.owner) pl.hp -= 9;
           pl.hitFlash = 0.14;
           this._spawnSparks(cx, cy, EB.COLORS.fanGold, 5);
           if (EB.audio.bladeClink) EB.audio.bladeClink();
@@ -1904,15 +1956,17 @@
           if (p.y < top + 12 && p.vy >= 0) {
             p.y = top - p.radius;
             p.vy = -Math.abs(p.vy) * 0.3;
+            if (Math.abs(p.vy) < 40) p.vy = 0;
+            p.onGround = true;
           } else {
             p.x = p.x < pl.x ? left - p.radius : right + p.radius;
             if (pl.sliding && Math.sign(p.x - pl.x) === Math.sign(pl.vx)) {
               p.vx = pl.vx * 0.85;
               p.vy = Math.min(p.vy, -190);
-              pl.hp -= 4;
+              if (p.owner !== pl.owner) pl.hp -= 4;
             } else {
               p.vx = -p.vx * 0.45;
-              pl.hp -= p.type === "stone" ? 11 : 6;
+              if (p.owner !== pl.owner) pl.hp -= p.type === "stone" ? 11 : 6;
             }
             pl.hitFlash = 0.12;
             EB.audio.rockBounce(0.6);
@@ -1946,6 +2000,12 @@
             if (pd.permanent && pd.baseType === "ice") {
               pd.type = "ice";
               pd.meltTimer = 0;
+              this.stats.freeze++;
+              EB.audio.reactionFreeze();
+              this.addCallout(pd.x, pd.y - 30, "FREEZE!", "#134b66", "#bfefff");
+            } else if (pd.permanent && pd.baseType === "water") {
+              pd.freezeTimer = 3.5;
+              pd.type = "ice";
               this.stats.freeze++;
               EB.audio.reactionFreeze();
               this.addCallout(pd.x, pd.y - 30, "FREEZE!", "#134b66", "#bfefff");
@@ -2009,6 +2069,7 @@
         if (a.dead || a.type === "spark" || a.type === "steam") continue;
 
         for (let j = i + 1; j < len; j++) {
+          if (a.dead) break;
           const b = list[j];
           if (b.dead || b.type === "spark" || b.type === "steam") continue;
 
@@ -2060,13 +2121,15 @@
               continue;
             }
             const boost = 560 / Math.max(0.55, Math.sqrt(p2.mass));
-            p2.vx = nx * boost;
-            p2.vy = ny * boost - (p2.type === "stone" ? 130 : 50);
-            if (p2.owner !== p1.owner && p2.owner !== -1) {
-              p2.owner = p1.owner;
-              p2.deflected = true;
+            const nvx = nx * boost;
+            const nvy = ny * boost - (p2.type === "stone" ? 130 : 50);
+            if (p2.owner !== p1.owner && p2.owner !== -1 && !(this.noFriendlyFire && p2.owner >= 0)) {
+              this._deflectProjectile(p2, p1.owner, nvx, nvy);
               this.stats.deflect++;
               this.addCallout(p2.x, p2.y - 24, "DEFLECT!", "#144f46", "#cff5ec");
+            } else {
+              p2.vx = nvx;
+              p2.vy = nvy;
             }
             if (p2.type === "fire") {
               p2.radius = Math.min(20, p2.radius + 2);
@@ -2177,6 +2240,11 @@
 
     _resolveFighterInteractions(dt, fighters) {
       for (const f of fighters) {
+        if (f.inBubble) {
+          f.onIce = false;
+          f.inWater = false;
+          continue;
+        }
         const fCx = f.x;
         const fCy = f.y - f.height * 0.5;
         const fRad = 25;
@@ -2199,10 +2267,10 @@
             continue;
           }
 
-          // Don't hit self, purely decorative droplets, or teammates in Co-op Platformer mode!
+          // Don't hit self, purely decorative droplets, or non-course-hazard projectiles in Co-op Platformer mode!
           if (p.owner === f.index) continue;
           if (p.owner === -1 && (p.damage || 0) <= 0) continue;
-          if (this.noFriendlyFire && p.owner >= 0) continue;
+          if (this.noFriendlyFire && p.owner !== -2) continue;
           // Stationary resting pebbles on ground shouldn't hurt unless moving!
           const speed = Math.hypot(p.vx, p.vy);
           if (p.type === "stone" && p.onGround && speed < 80) continue;
@@ -2219,20 +2287,19 @@
             p.hitMap[f.index] = this.time;
             f.redirectTimer = 0;
             f.iFrames = Math.max(f.iFrames, 0.22);
-            const opp = fighters[1 - f.index];
+            f.redirectIFrames = 0.22;
+            const opp = this.noFriendlyFire ? null : fighters[1 - f.index];
             const ang = opp
               ? Math.atan2(opp.y - opp.height * 0.5 - p.y, opp.x - p.x)
               : (f.facing >= 0 ? 0 : Math.PI);
             const spd = Math.max(660, Math.hypot(p.vx, p.vy) * 1.32);
-            p.vx = Math.cos(ang) * spd;
-            p.vy = Math.sin(ang) * spd - (p.type === "stone" ? 110 : 0);
-            p.owner = f.index;
-            p.deflected = true;
+            this._deflectProjectile(
+              p,
+              f.index,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - (p.type === "stone" ? 110 : 0)
+            );
             if (p.type === "stone") p.heat = Math.min(1, (p.heat || 0) + 0.7);
-            if (p.type === "boomerang") {
-              p.returning = false;
-              p.age = 0.12;
-            }
             f.chi = Math.min(EB.FIGHTER_TUNING.CHI_MAX, f.chi + 12);
             this.stats.deflect++;
             if (EB.audio.fireRedirect) EB.audio.fireRedirect();
@@ -2253,41 +2320,20 @@
             if (shieldElem === "air") {
               // Air Bubble reflects incoming shots right back!
               const spd = Math.max(460, Math.hypot(p.vx, p.vy) * 1.05);
-              p.vx = awayDir * spd;
-              p.vy = -120;
-              p.owner = f.index;
-              p.deflected = true;
-              if (p.type === "boomerang") {
-                p.returning = false;
-                p.age = 0.12;
-              }
+              this._deflectProjectile(p, f.index, awayDir * spd, -120);
               this.stats.deflect++;
               this.addCallout(p.x, p.y - 26, "DEFLECT!", "#144f46", "#cff5ec");
             } else if (shieldElem === "water" && f.octopusActive && p.type !== "fire" && p.type !== "lava") {
               // Maren's Octopus Form: swirling water tendrils slap incoming shots straight back!
               const spd = Math.max(480, Math.hypot(p.vx, p.vy) * 1.05);
-              p.vx = awayDir * spd;
-              p.vy = -110;
-              p.owner = f.index;
-              p.deflected = true;
-              if (p.type === "boomerang") {
-                p.returning = false;
-                p.age = 0.12;
-              }
+              this._deflectProjectile(p, f.index, awayDir * spd, -110);
               this.stats.deflect++;
               this.addRing(p.x, p.y, 40, EB.COLORS.waterLight, 3.2, 0.24);
               this.addCallout(p.x, p.y - 26, "OCTOPUS PARRY!", "#0e466e", "#d6f2ff");
             } else if (shieldElem === "fan") {
               // Satsuki's Jade Parry reflects projectiles faster + triggers Golden Riposte!
               const spd = Math.max(520, Math.hypot(p.vx, p.vy) * 1.22);
-              p.vx = awayDir * spd;
-              p.vy = -90;
-              p.owner = f.index;
-              p.deflected = true;
-              if (p.type === "boomerang") {
-                p.returning = false;
-                p.age = 0.12;
-              }
+              this._deflectProjectile(p, f.index, awayDir * spd, -90);
               f.parryBoostTimer = EB.FIGHTER_TUNING.PARRY_BOOST_DURATION;
               f.riposteTimer = EB.FIGHTER_TUNING.RIPOSTE_DURATION;
               f.chi = Math.min(EB.FIGHTER_TUNING.CHI_MAX, f.chi + 12);
@@ -2299,31 +2345,34 @@
               // Vesper's Blade Counter slices light shots & effortlessly flicks a free counter-stiletto back!
               if (EB.audio.bladeClink) EB.audio.bladeClink();
               this._spawnSparks(p.x, p.y, EB.COLORS.steel, 6);
-              const opp = fighters[1 - f.index];
-              const cAng = opp
-                ? Math.atan2(opp.y - opp.height * 0.52 - fCy, opp.x - fCx)
-                : (awayDir >= 0 ? 0 : Math.PI);
-              this.spawnParticle({
-                type: "dagger",
-                owner: f.index,
-                x: fCx + Math.cos(cAng) * 26,
-                y: fCy + Math.sin(cAng) * 12,
-                vx: Math.cos(cAng) * 940,
-                vy: Math.sin(cAng) * 940,
-                radius: 12,
-                damage: 8,
-                knockback: 180,
-                pins: false,
-                counterFlick: true,
-                rotation: cAng,
-              });
-              if (EB.audio.bladeThrow) EB.audio.bladeThrow(false);
-              this.addCallout(f.x, f.y - 70, "COUNTER FLICK!", "#ffffff", "#8f2740");
+              if ((f.counterFlickCooldown || 0) <= 0) {
+                f.counterFlickCooldown = 0.35;
+                const opp = this.noFriendlyFire ? null : fighters[1 - f.index];
+                const cAng = opp
+                  ? Math.atan2(opp.y - opp.height * 0.52 - fCy, opp.x - fCx)
+                  : (awayDir >= 0 ? 0 : Math.PI);
+                this.spawnParticle({
+                  type: "dagger",
+                  owner: f.index,
+                  x: fCx + Math.cos(cAng) * 26,
+                  y: fCy + Math.sin(cAng) * 12,
+                  vx: Math.cos(cAng) * 940,
+                  vy: Math.sin(cAng) * 940,
+                  radius: 12,
+                  damage: 8,
+                  knockback: 180,
+                  pins: false,
+                  counterFlick: true,
+                  rotation: cAng,
+                });
+                if (EB.audio.bladeThrow) EB.audio.bladeThrow(false);
+                this.addCallout(f.x, f.y - 70, "COUNTER FLICK!", "#ffffff", "#8f2740");
+              }
               if (p.type === "stone" || p.type === "ice" || p.type === "boomerang") {
                 p.vx = awayDir * Math.max(240, Math.abs(p.vx) * 0.65);
                 p.vy = -160;
                 if (p.type === "boomerang") p.returning = true;
-              } else {
+              } else if (p.type !== "cyclone") {
                 p.dead = true;
               }
             } else if (shieldElem === "chi") {
@@ -2333,30 +2382,33 @@
               f.vy = Math.min(f.vy, flipDir === -kbDir ? -255 : -195);
               f.onGround = false;
               f.flipAnim = 0.28;
+              f.flipDur = 0.28;
               f.flipDir = flipDir;
+              f.lastFlipWasDirectional = f.lastMoveDir !== 0;
+              if (f.lastFlipWasDirectional) {
+                this.addCallout(f.x, f.y - 72, "ACROBAT FLIP!", "#ffffff", "#de5d87");
+              }
               this._spawnSparks(p.x, p.y, EB.COLORS.chiLight, 5);
               if (p.type === "stone" || p.type === "ice" || p.type === "boomerang") {
                 p.vx = awayDir * Math.max(210, Math.abs(p.vx) * 0.55);
                 p.vy = -150;
                 if (p.type === "boomerang") p.returning = true;
-              } else {
+              } else if (p.type !== "cyclone") {
                 p.dead = true;
               }
             } else if (shieldElem === "earth" && (p.type === "dagger" || p.type === "boomerang" || p.type === "fan_blade")) {
               // Petra's Metal Warp: blocking metal weapons with Earth stance bends & flings them right back!
-              const opp = fighters[1 - f.index];
+              const opp = this.noFriendlyFire ? null : fighters[1 - f.index];
               const mAng = opp
                 ? Math.atan2(opp.y - opp.height * 0.5 - p.y, opp.x - p.x)
                 : (awayDir >= 0 ? 0 : Math.PI);
               const spd = Math.max(540, Math.hypot(p.vx, p.vy) * 1.08);
-              p.vx = Math.cos(mAng) * spd;
-              p.vy = Math.sin(mAng) * spd - 45;
-              p.owner = f.index;
-              p.deflected = true;
-              if (p.type === "boomerang") {
-                p.returning = false;
-                p.age = 0.12;
-              }
+              this._deflectProjectile(
+                p,
+                f.index,
+                Math.cos(mAng) * spd,
+                Math.sin(mAng) * spd - (p.sleeveArrow ? 0 : 45)
+              );
               this.stats.deflect++;
               if (EB.audio.metalWarp) EB.audio.metalWarp();
               this._spawnSparks(p.x, p.y, EB.COLORS.steel, 6);
@@ -2371,19 +2423,6 @@
             } else if (shieldElem === "water" && p.type === "lava") {
               this._quenchLavaToStone(p);
               p.vx = awayDir * 240;
-            } else if (shieldElem === "fire" && p.type === "water") {
-              p.dead = true;
-              this._spawnSteamBurst(p.x, p.y, 3);
-              this.stats.steam++;
-              EB.audio.reactionSteam();
-              this.addCallout(p.x, p.y - 26, "STEAM!", "#2c4c63", "#eef7fc");
-            } else if (shieldElem === "fire" && p.type === "ice") {
-              this._meltIceToWater(p);
-            } else if (shieldElem === "fire" && p.type === "stone") {
-              p.heat += 0.65;
-              p.vx = awayDir * 280;
-              p.vy = -180;
-              if (p.heat >= 1.0) this._meltStoneToLava(p, f.index);
             } else if (p.type === "stone" || p.type === "ice" || p.type === "boomerang") {
               p.vx = awayDir * Math.max(220, Math.abs(p.vx) * 0.6);
               p.vy = -170;
@@ -2391,14 +2430,14 @@
               EB.audio.rockBounce(0.65);
             } else {
               this._spawnSparks(p.x, p.y, f.config.color, 4);
-              p.dead = true;
+              if (p.type !== "cyclone") p.dead = true;
             }
             continue;
           }
 
           if (f.iFrames > 0) {
             // Allow multi-projectile volleys (Stiletto Pair, Pinning Volley, Solar Stream, Frost Lance) to deal clean follow-up chip!
-            if (p.volleyChip > 0) {
+            if (p.volleyChip > 0 && (f.redirectIFrames || 0) <= 0) {
               p.hitMap[f.index] = this.time;
               f.takeHit(p.volleyChip, 0, 0, p.type, true);
               if (p.type === "dagger" && p.pins && f.applyPinned) {
@@ -2412,7 +2451,7 @@
 
           p.hitMap[f.index] = this.time;
           if (this.isPlatformer && this.onPlayerHazardHit) {
-            this.onPlayerHazardHit(f, p.x);
+            this.onPlayerHazardHit(f, p.x, fighters);
             if (p.type === "fire" || p.type === "lava") p.dead = true;
             continue;
           }
@@ -2425,6 +2464,7 @@
             hitDamage += 4;
             bullseye = true;
           }
+          const wasOnGround = f.onGround;
           f.takeHit(hitDamage, kbX, kbY, p.type);
           if (bullseye) {
             this.addRing(f.x, f.y - 30, 40, EB.COLORS.dagger, 3.2, 0.24);
@@ -2433,8 +2473,13 @@
 
           // Particle reaction upon hitting fighter
           if (p.type === "fire" || p.type === "water" || p.type === "lava" || p.type === "ice") {
-            if (p.type === "water") this.spawnPuddle(p.x, W.FLOOR_Y, 36, "water", -1);
-            if (p.type === "lava") this.spawnPuddle(p.x, W.FLOOR_Y, 44, "lava", -1);
+            if (p.type === "water" || p.type === "lava") {
+              const groundY = this.isPlatformer && this.getGroundBelow ? this.getGroundBelow(p.x, f.y - 4) : W.FLOOR_Y;
+              if (groundY <= W.HEIGHT) {
+                if (p.type === "water") this.spawnPuddle(p.x, groundY, 36, "water", -1);
+                if (p.type === "lava") this.spawnPuddle(p.x, groundY, 44, "lava", -1);
+              }
+            }
             // Maren's Ice Shard hitting a wet opponent triggers Flash-Freeze Ice Trap!
             if (p.type === "ice" && (f.inWater || this.hasWaterNearby(f.x, f.y, 46, false)) && f.applyFrozen) {
               f.applyFrozen(EB.FIGHTER_TUNING.FROZEN_TRAP_DURATION);
@@ -2449,11 +2494,12 @@
             if (p.pins && f.applyPinned) {
               f.applyPinned(EB.FIGHTER_TUNING.PINNED_DURATION);
               // True Surface Cloak-Pinning: pins target in place if near a wall, Stone Wall, or grounded!
-              const nearWall = f.x - W.WALL_LEFT <= 76 || W.WALL_RIGHT - f.x <= 76;
+              const rightBound = this.worldRight || W.WALL_RIGHT;
+              const nearWall = f.x - W.WALL_LEFT <= 76 || rightBound - f.x <= 76;
               const nearPillar = this.pillars.some(
                 (pl) => !pl.dead && pl.h >= 24 && Math.abs(f.x - pl.x) <= pl.w * 0.5 + 48 && Math.abs(f.y - pl.groundY) <= pl.h + 20
               );
-              if ((nearWall || nearPillar || f.onGround || p.sleeveArrow) && f.applyRooted) {
+              if ((nearWall || nearPillar || wasOnGround || p.sleeveArrow) && f.applyRooted) {
                 f.applyRooted(EB.FIGHTER_TUNING.ROOTED_PIN_DURATION);
                 this.addRing(f.x, f.y - 26, 42, EB.COLORS.dagger, 3.6, 0.3);
                 this.addCallout(f.x, f.y - 72, "CLOAK PINNED!", "#ffffff", "#8f2740");
@@ -2486,6 +2532,7 @@
         f.onIce = false;
         f.inWater = false;
         for (const pd of this.puddles) {
+          if (!pd.permanent && pd.age >= pd.maxAge) continue;
           if (Math.abs(f.x - pd.x) > pd.w * 0.5 + 10) continue;
           if (Math.abs(f.y - pd.y) > 10) continue;
 
@@ -2527,6 +2574,7 @@
               f.vx = (f.vx >= 0 ? 1 : -1) * Math.max(240, Math.abs(f.vx));
               f.jumpsLeft = Math.max(1, f.jumpsLeft);
               f.flipAnim = 0.34;
+              f.flipDur = 0.34;
               f.flipDir = f.vx >= 0 ? 1 : -1;
               f.headBounceCooldown = 0.55;
               opp.scaleX = 1.24;
@@ -2556,10 +2604,12 @@
           const dir = pl.slideDir || (pl.vx >= 0 ? 1 : -1);
           const halfW = pl.w * 0.5;
           const top = pl.groundY - pl.h;
+          const worldRight = this.worldRight || W.WALL_RIGHT;
 
           // Track fighters standing cleanly on top BEFORE moving so they ride smoothly
           const riders = [];
           for (const f of fighters) {
+            if (f.inBubble) continue;
             if (
               Math.abs(f.y - top) <= 7 &&
               f.vy >= -5 &&
@@ -2576,20 +2626,20 @@
           let stopReason = null;
           if (pl.platform) {
             const minPlatX = Math.max(W.WALL_LEFT + halfW, pl.platform.x + halfW);
-            const maxPlatX = Math.min(W.WALL_RIGHT - halfW, pl.platform.x + pl.platform.w - halfW);
+            const maxPlatX = Math.min(worldRight - halfW, pl.platform.x + pl.platform.w - halfW);
             if (pl.vx < 0 && pl.x <= minPlatX) {
               pl.x = minPlatX;
               stopReason = pl.x <= W.WALL_LEFT + halfW + 1 ? "wall" : "edge";
             } else if (pl.vx > 0 && pl.x >= maxPlatX) {
               pl.x = maxPlatX;
-              stopReason = pl.x >= W.WALL_RIGHT - halfW - 1 ? "wall" : "edge";
+              stopReason = pl.x >= worldRight - halfW - 1 ? "wall" : "edge";
             }
           } else {
             if (pl.vx < 0 && pl.x <= W.WALL_LEFT + halfW) {
               pl.x = W.WALL_LEFT + halfW;
               stopReason = "wall";
-            } else if (pl.vx > 0 && pl.x >= (this.worldRight || W.WALL_RIGHT) - halfW) {
-              pl.x = (this.worldRight || W.WALL_RIGHT) - halfW;
+            } else if (pl.vx > 0 && pl.x >= worldRight - halfW) {
+              pl.x = worldRight - halfW;
               stopReason = "wall";
             }
           }
@@ -2616,25 +2666,25 @@
 
           const movedX = pl.x - prevX;
           for (const r of riders) {
-            r.x = Math.max(W.WALL_LEFT + r.radius, Math.min(W.WALL_RIGHT - r.radius, r.x + movedX));
+            r.x = Math.max(W.WALL_LEFT + r.radius, Math.min(worldRight - r.radius, r.x + movedX));
           }
 
           // Swept collision check against fighters (rams opponent cleanly while keeping walls safe)
           const sweepLeft = Math.min(prevX, pl.x) - halfW;
           const sweepRight = Math.max(prevX, pl.x) + halfW;
           for (const f of fighters) {
-            if (riders.includes(f)) continue;
+            if (f.inBubble || riders.includes(f)) continue;
             const shieldExtra = f.shielding ? 15 : 0;
             const overlapsX = f.x + f.radius + shieldExtra > sweepLeft && f.x - f.radius - shieldExtra < sweepRight;
             const overlapsY = f.y > top + 12 && f.y - f.height < pl.groundY;
             if (!overlapsX || !overlapsY) continue;
 
             if (!this.noFriendlyFire && f.index !== pl.pushOwner && !pl.hitFighters[f.index]) {
-              pl.hitFighters[f.index] = true;
               const dmg = pl.chargedSlide ? 17 : 13;
               const kbX = dir * (pl.chargedSlide ? 440 : 360);
 
               if (f.shielding) {
+                pl.hitFighters[f.index] = true;
                 f.blockHit(pl.chargedSlide ? 0.36 : 0.26, kbX);
                 const sElem = f.getActiveElement();
                 if (sElem === "air") {
@@ -2647,13 +2697,11 @@
                   this.addCallout(pl.x, top - 16, "DEFLECT!", "#144f46", "#cff5ec");
                   stopReason = null;
                   break;
-                } else if (sElem === "fire") {
-                  pl.heat += 0.58;
-                  this._spawnSparks(pl.x, pl.groundY - pl.h * 0.5, EB.COLORS.fireCore, 6);
                 } else {
                   this._spawnSparks(f.x, f.y - f.height * 0.5, f.config.color, 6);
                 }
               } else if (f.iFrames <= 0) {
+                pl.hitFighters[f.index] = true;
                 f.takeHit(dmg, kbX, pl.chargedSlide ? -295 : -255, "stone");
                 this.addRing(f.x, f.y - f.height * 0.5, pl.chargedSlide ? 50 : 38, EB.COLORS.earthLight, 3.5, 0.24);
                 this._spawnSparks(f.x, f.y - f.height * 0.5, EB.COLORS.earthLight, 7);
@@ -2667,7 +2715,7 @@
               const pushSide = f.index === pl.pushOwner ? (f.x < pl.x ? -1 : 1) : dir;
               if (pushSide > 0) {
                 const targetX = curRight + f.radius;
-                if (targetX <= W.WALL_RIGHT - f.radius) {
+                if (targetX <= worldRight - f.radius) {
                   f.x = targetX;
                 } else {
                   f.y = top;
@@ -2770,6 +2818,7 @@
         const segs = 14;
         const rawPts = [];
         const waveScale = Math.min(1, curLen / 240);
+        const rightBound = this.worldRight || W.WALL_RIGHT;
         for (let i = 0; i <= segs; i++) {
           const u = i / segs;
           const wavePhase = u * Math.PI * 1.65 - t * Math.PI * 3.8;
@@ -2778,7 +2827,7 @@
           const lat = Math.sin(wavePhase) * waveAmp + sweepArc;
           let wx = ax + fx * (curLen * u) + px * lat;
           let wy = ay + fy * (curLen * u) + py * lat;
-          wx = Math.max(W.WALL_LEFT + 6, Math.min(W.WALL_RIGHT - 6, wx));
+          wx = Math.max(W.WALL_LEFT + 6, Math.min(rightBound - 6, wx));
           wy = Math.max(W.CEIL_Y + 6, Math.min(W.FLOOR_Y - 4, wy));
           rawPts.push({ x: wx, y: wy });
         }
@@ -2913,7 +2962,7 @@
 
         // 1. Hit opponent fighter (never reaches through a blocking Stone Wall!)
         for (const f of fighters) {
-          if (this.noFriendlyFire || f.index === whip.owner || whip.hitFighters[f.index]) continue;
+          if (this.noFriendlyFire || f.inBubble || f.index === whip.owner || whip.hitFighters[f.index]) continue;
           const fCx = f.x;
           const fCy = f.y - f.height * 0.5;
           const hitR = 25 + (f.shielding ? 15 : 0) + 13;
@@ -2949,12 +2998,12 @@
           }
           if (!hitPt) continue;
 
-          whip.hitFighters[f.index] = true;
           const kbDir = fx >= 0 ? 1 : -1;
           if (f.shielding) {
+            whip.hitFighters[f.index] = true;
             f.blockHit(isFireWhip ? 0.3 : 0.24, kbDir * whip.knockback);
             const sElem = f.getActiveElement();
-            if ((!isFireWhip && sElem === "fire") || (isFireWhip && sElem === "water")) {
+            if (isFireWhip && sElem === "water") {
               this._spawnSteamBurst(hitPt.x, hitPt.y, 3);
               this.stats.steam++;
               EB.audio.reactionSteam();
@@ -2974,23 +3023,34 @@
               f.vy = Math.min(f.vy, -210);
               f.onGround = false;
               f.flipAnim = 0.26;
+              f.flipDur = 0.26;
               f.flipDir = flipDir;
+              f.lastFlipWasDirectional = f.lastMoveDir !== 0;
+              if (f.lastFlipWasDirectional) {
+                this.addCallout(f.x, f.y - 72, "ACROBAT FLIP!", "#ffffff", "#de5d87");
+              }
               this._spawnSparks(hitPt.x, hitPt.y, EB.COLORS.chiLight, 5);
             } else {
               this._spawnSparks(hitPt.x, hitPt.y, isFireWhip ? EB.COLORS.fireCore : EB.COLORS.waterLight, 5);
             }
           } else if (f.iFrames <= 0) {
+            whip.hitFighters[f.index] = true;
             f.takeHit(whip.damage, kbDir * whip.knockback, -245, isFireWhip ? "fire" : "water");
             this.addRing(hitPt.x, hitPt.y, 36, isFireWhip ? EB.COLORS.fire : EB.COLORS.water, 3.2, 0.22);
             this._spawnSparks(hitPt.x, hitPt.y, isFireWhip ? EB.COLORS.fireCore : EB.COLORS.waterLight, 6);
             if (!isFireWhip) {
-              this.spawnPuddle(hitPt.x, W.FLOOR_Y, 44, "water", whip.owner);
+              const groundY = this.isPlatformer && this.getGroundBelow ? this.getGroundBelow(hitPt.x, f.y - 4) : W.FLOOR_Y;
+              if (groundY <= W.HEIGHT) {
+                this.spawnPuddle(hitPt.x, groundY, 44, "water", whip.owner);
+              }
             }
           }
         }
 
-        // 2. Real Elemental Chemistry along the entire clipped Whip arc!
-        for (const p of this.particles) {
+        // 2. Real Elemental Chemistry along the entire clipped Whip arc! (snapshot count so melted ice isn't vaporized same tick)
+        const pLen = this.particles.length;
+        for (let pi = 0; pi < pLen; pi++) {
+          const p = this.particles[pi];
           if (p.dead || p.type === "spark" || p.type === "steam") continue;
           if (!isFireWhip && p.type === "water") continue;
           if (isFireWhip && p.type === "fire") continue;
@@ -3048,6 +3108,7 @@
 
         // 3. Quench Lava puddles (Water Whip) OR Boil Water / Melt Ice puddles (Kenji Flame Whip)!
         for (const pd of this.puddles) {
+          if (!pd.permanent && pd.age >= pd.maxAge) continue;
           for (let i = 4; i < pts.length; i += 2) {
             if (Math.abs(pts[i].x - pd.x) < pd.w * 0.5 + 16 && Math.abs(pts[i].y - pd.y) < 28) {
               if (!isFireWhip && pd.type === "lava") {
@@ -3104,7 +3165,9 @@
     }
 
     _stepLightnings(dt, fighters) {
-      for (const bolt of this.lightnings) {
+      const lLen = this.lightnings.length;
+      for (let li = 0; li < lLen; li++) {
+        const bolt = this.lightnings[li];
         bolt.age += dt;
         bolt.jitterTimer -= dt;
         const ownerF = fighters[bolt.owner];
@@ -3135,6 +3198,7 @@
         let blockedPillar = null;
         let blockHit = null;
         let bestT = 1.01;
+        bolt.blockedByPillar = false;
 
         for (const pl of this.pillars) {
           if (pl.dead || pl.h < 12) continue;
@@ -3154,11 +3218,30 @@
             blockHit = hit;
           }
         }
+        if (this.isPlatformer) {
+          for (const s of this.solids || []) {
+            const hit = this._intersectSegmentAABB(sx, sy, ex, ey, s.x, s.y, s.x + s.w, s.y + s.h);
+            if (hit && hit.t < bestT) {
+              bestT = hit.t;
+              blockedPillar = null;
+              blockHit = hit;
+            }
+          }
+          for (const iw of this.iceWalls || []) {
+            if (iw.melted) continue;
+            const hit = this._intersectSegmentAABB(sx, sy, ex, ey, iw.x, iw.y, iw.x + iw.w, iw.y + iw.h);
+            if (hit && hit.t < bestT) {
+              bestT = hit.t;
+              blockedPillar = null;
+              blockHit = hit;
+            }
+          }
+        }
         if (blockHit) {
           ex = blockHit.x;
           ey = blockHit.y;
           maxLen = Math.hypot(ex - sx, ey - sy);
-          bolt.blockedByPillar = true;
+          if (blockedPillar) bolt.blockedByPillar = true;
         }
 
         bolt.startX = sx;
@@ -3221,7 +3304,7 @@
         // 2. Strike opponent fighter along the unblocked lightning path!
         const pts = bolt.points;
         for (const f of fighters) {
-          if (this.noFriendlyFire || f.index === bolt.owner || bolt.hitFighters[f.index]) continue;
+          if (this.noFriendlyFire || f.inBubble || f.index === bolt.owner || bolt.hitFighters[f.index]) continue;
           const fCx = f.x;
           const fCy = f.y - f.height * 0.5;
           const hitR = 26 + (f.shielding ? 15 : 0) + 12;
@@ -3257,12 +3340,13 @@
           }
           if (!hitPt) continue;
 
-          bolt.hitFighters[f.index] = true;
           const kbDir = fx >= 0 ? 1 : -1;
           // KENJI LIGHTNING REDIRECTION! Catching Nova's Lightning blasts a supercharged bolt straight back!
           if (f.redirectTimer > 0 && f.config.id === "fire") {
+            bolt.hitFighters[f.index] = true;
             f.redirectTimer = 0;
             f.iFrames = Math.max(f.iFrames, 0.24);
+            f.redirectIFrames = 0.24;
             bolt.endX = f.x;
             bolt.endY = f.y - f.height * 0.52;
             bolt.age = Math.max(bolt.age, activeEnd + 0.01);
@@ -3287,6 +3371,7 @@
             continue;
           }
           if (f.shielding) {
+            bolt.hitFighters[f.index] = true;
             f.blockHit(0.45, kbDir * bolt.knockback);
             const sElem = f.getActiveElement();
             if (sElem === "fan") {
@@ -3301,13 +3386,19 @@
               f.vy = Math.min(f.vy, -210);
               f.onGround = false;
               f.flipAnim = 0.26;
+              f.flipDur = 0.26;
               f.flipDir = flipDir;
+              f.lastFlipWasDirectional = f.lastMoveDir !== 0;
+              if (f.lastFlipWasDirectional) {
+                this.addCallout(f.x, f.y - 72, "ACROBAT FLIP!", "#ffffff", "#de5d87");
+              }
               this._spawnSparks(hitPt.x, hitPt.y, EB.COLORS.lightning, 6);
             } else {
               this.addRing(hitPt.x, hitPt.y, 38, EB.COLORS.lightning, 3, 0.24);
               this._spawnSparks(hitPt.x, hitPt.y, EB.COLORS.lightningCore, 6);
             }
           } else if (f.iFrames <= 0) {
+            bolt.hitFighters[f.index] = true;
             f.takeHit(bolt.damage, kbDir * bolt.knockback, -240, "lightning");
             this.addRing(hitPt.x, hitPt.y, 42, EB.COLORS.lightning, 3.8, 0.24);
             this._spawnSparks(hitPt.x, hitPt.y, EB.COLORS.lightningCore, 8);
@@ -3315,7 +3406,9 @@
         }
 
         // 3. Elemental Chemistry: Ice melts, Stones superheat, Water puddles electrify ("ZAP!")!
-        for (const p of this.particles) {
+        const pLen = this.particles.length;
+        for (let pi = 0; pi < pLen; pi++) {
+          const p = this.particles[pi];
           if (p.dead || bolt.hitParticles[p.id]) continue;
           if (p.type !== "ice" && p.type !== "stone" && p.type !== "water") continue;
           const touchRSq = (p.radius + 16) * (p.radius + 16);
@@ -3345,7 +3438,9 @@
 
         for (let pi = 0; pi < this.puddles.length; pi++) {
           const pd = this.puddles[pi];
-          if (pd.type !== "water" || bolt.electrifiedPuddles[pi]) continue;
+          if (!pd.permanent && pd.age >= pd.maxAge) continue;
+          const pdKey = pd.id != null ? pd.id : pi;
+          if (pd.type !== "water" || bolt.electrifiedPuddles[pdKey]) continue;
           let nearWater = false;
           for (let i = 1; i < pts.length; i++) {
             if (Math.abs(pts[i].x - pd.x) < pd.w * 0.5 + 16 && Math.abs(pts[i].y - pd.y) < 58) {
@@ -3354,15 +3449,18 @@
             }
           }
           if (!nearWater) continue;
-          bolt.electrifiedPuddles[pi] = true;
+          bolt.electrifiedPuddles[pdKey] = true;
           this._spawnSparks(pd.x, pd.y - 6, EB.COLORS.lightningCore, 6);
           this.addCallout(pd.x, pd.y - 34, "ZAP!", "#0d3b66", "#d8f6ff");
           // Shock any opponent standing in the electrified water pool/puddle!
           for (const f of fighters) {
-            if (this.noFriendlyFire || f.index === bolt.owner || bolt.hitFighters[f.index]) continue;
+            if (this.noFriendlyFire || f.inBubble || f.index === bolt.owner || bolt.hitFighters[f.index]) continue;
             if (Math.abs(f.x - pd.x) < pd.w * 0.5 + 14 && Math.abs(f.y - pd.y) < 26) {
-              bolt.hitFighters[f.index] = true;
-              if (!f.shielding && f.iFrames <= 0) {
+              if (f.shielding) {
+                bolt.hitFighters[f.index] = true;
+                f.blockHit(0.28, (f.x >= ownerF.x ? 1 : -1) * 190);
+              } else if (f.iFrames <= 0) {
+                bolt.hitFighters[f.index] = true;
                 f.takeHit(8, (f.x >= ownerF.x ? 1 : -1) * 190, -210, "lightning");
                 this.addRing(f.x, f.y - 24, 38, EB.COLORS.lightning, 3.2, 0.24);
               }
@@ -3377,7 +3475,7 @@
         if (rr.dead) continue;
         rr.age += dt;
         const ownerF = fighters[rr.owner];
-        const oppF = fighters[1 - rr.owner];
+        const oppF = this.noFriendlyFire ? null : fighters[1 - rr.owner];
         if (!ownerF) {
           rr.dead = true;
           continue;
@@ -3428,7 +3526,7 @@
             this._spawnSparks(rr.groundX, rr.surfaceY - 8, EB.COLORS.earthLight, 7);
             // Launch any enemy still standing on the fissure!
             for (const f of fighters) {
-              if (!f || this.noFriendlyFire || f.index === rr.owner) continue;
+              if (!f || this.noFriendlyFire || f.inBubble || f.index === rr.owner) continue;
               if (Math.abs(f.x - rr.groundX) <= 44 && Math.abs(f.y - rr.surfaceY) <= 48) {
                 const kbDir = f.x >= ownerF.x ? 1 : -1;
                 if (f.shielding) {
@@ -3549,6 +3647,7 @@
         comboStep: cfg.comboStep || 0,
         riposte: !!cfg.riposte,
         cleave: !!cfg.cleave,
+        heavy: !!cfg.heavy,
         angle: cfg.angle || 0,
         reach: cfg.reach || 105,
         arcHalf: cfg.arcHalf || 0.92,
@@ -3578,7 +3677,7 @@
     }
 
     _stepBoomerangMotion(p, dt, fighters) {
-      const ownerF = fighters[p.owner];
+      const isDeflected = p.originOwner != null && p.owner !== p.originOwner;
       if (!p.returning) {
         // Gentle deceleration so Boomerang travels ~350px smoothly before curving cleanly back!
         const decel = Math.pow(0.977, dt * 60);
@@ -3587,9 +3686,19 @@
         if (p.age >= (p.returnTime || 0.58)) {
           p.returning = true;
           p.hitMap = {}; // Can clip opponents on the return arc from behind!
+          if (isDeflected) {
+            p.owner = p.originOwner;
+            p.scoredHit = false;
+          }
         }
       }
+      const homeIdx = p.originOwner != null ? p.originOwner : p.owner;
+      const ownerF = fighters[homeIdx];
       if (p.returning && ownerF) {
+        if (p.originOwner != null && p.owner !== p.originOwner) {
+          p.owner = p.originOwner;
+          p.scoredHit = false;
+        }
         const tx = ownerF.x;
         const ty = ownerF.y - ownerF.height * 0.52;
         const dx = tx - p.x;
@@ -3629,16 +3738,13 @@
         if (other.dead || other.id === fanP.id || other.type === "spark" || other.type === "fan_blade" || other.type === "cyclone") continue;
         const dist = Math.hypot(other.x - fanP.x, other.y - fanP.y);
         if (dist > gustRadius + other.radius) continue;
-        if (other.owner !== fanP.owner && other.owner !== -1) {
+        if (other.owner !== fanP.owner && other.owner !== -1 && !(this.noFriendlyFire && other.owner >= 0)) {
           if (other.type === "stone" && other.charged) {
             other.vx *= 0.6;
             continue;
           }
           const push = 480 / Math.max(0.6, Math.sqrt(other.mass));
-          other.vx = nx * push;
-          other.vy = ny * push - 70;
-          other.owner = fanP.owner;
-          other.deflected = true;
+          this._deflectProjectile(other, fanP.owner, nx * push, ny * push - 70);
           this.stats.deflect++;
         } else if (other.type === "stone" || other.type === "fire" || other.type === "steam") {
           other.vx += nx * 380 * dt;
@@ -3697,11 +3803,21 @@
           }
         }
 
-        // 1b. Fire Dagger slash melts nearby ice puddles & heats loose stones!
+        // 1b. Fire Dagger slash melts nearby ice puddles & heats loose stones in cone!
         if (s.kind === "fire_dagger") {
           for (const pd of this.puddles) {
-            if (pd.type === "ice" && Math.abs(pd.x - s.x) < pd.w * 0.5 + s.reach && Math.abs(pd.y - s.y) < 70) {
+            if (!pd.permanent && pd.age >= pd.maxAge) continue;
+            if (pd.type === "ice" && inCone(pd.x, pd.y, pd.w * 0.5)) {
               this._meltIcePuddle(pd);
+            }
+          }
+          for (const p of this.particles) {
+            if (p.dead || p.type !== "stone" || s.hitParticles[p.id]) continue;
+            if (inCone(p.x, p.y, p.radius)) {
+              s.hitParticles[p.id] = true;
+              p.heat += 0.55;
+              this._spawnSparks(p.x, p.y, EB.COLORS.fireCore, 4);
+              if (p.heat >= 1.0) this._meltStoneToLava(p, s.owner);
             }
           }
         }
@@ -3710,6 +3826,7 @@
         if (s.deflects || s.cutsFire) {
           for (const p of this.particles) {
             if (p.dead || p.owner === s.owner || p.type === "spark" || p.type === "steam" || p.type === "cyclone") continue;
+            if (this.noFriendlyFire && p.owner >= 0) continue;
             if (s.hitParticles[p.id]) continue;
             if (!inCone(p.x, p.y, p.radius)) continue;
             s.hitParticles[p.id] = true;
@@ -3722,14 +3839,7 @@
                 continue;
               }
               const boost = 540 / Math.max(0.6, Math.sqrt(p.mass));
-              p.vx = fx * boost;
-              p.vy = fy * boost - 90;
-              p.owner = s.owner;
-              p.deflected = true;
-              if (p.type === "boomerang") {
-                p.returning = false;
-                p.age = 0.12;
-              }
+              this._deflectProjectile(p, s.owner, fx * boost, fy * boost - 90);
               this.stats.deflect++;
               this._spawnSparks(p.x, p.y, EB.COLORS.fanGold, 5);
               if (EB.audio.bladeClink) EB.audio.bladeClink();
@@ -3744,7 +3854,7 @@
 
         // 3. Hit opponent fighter (respecting Petra's Stone Wall shelter!)
         for (const f of fighters) {
-          if (this.noFriendlyFire || f.index === s.owner || s.hitFighters[f.index]) continue;
+          if (this.noFriendlyFire || f.inBubble || f.index === s.owner || s.hitFighters[f.index]) continue;
           const fCx = f.x;
           const fCy = f.y - f.height * 0.5;
           const extraR = 24 + (f.shielding ? 12 : 0);
@@ -3771,22 +3881,37 @@
           }
           if (sheltered) continue;
 
-          s.hitFighters[f.index] = true;
           if (f.shielding) {
+            s.hitFighters[f.index] = true;
             f.blockHit(0.24, kbDir * s.knockback);
             if (f.getActiveElement() === "fan") {
               // Satsuki's Martial Judo Throw: flips melee attackers cleanly over her shoulder behind her!
               f.parryBoostTimer = EB.FIGHTER_TUNING.PARRY_BOOST_DURATION;
               f.riposteTimer = EB.FIGHTER_TUNING.RIPOSTE_DURATION;
-              f.chi = Math.min(EB.FIGHTER_TUNING.CHI_MAX, f.chi + 12);
+              f.chi = Math.min(EB.FIGHTER_TUNING.CHI_MAX, f.chi + 6);
+              this.stats.deflect++;
               const throwDir = kbDir;
-              const destX = Math.max(W.WALL_LEFT + ownerF.radius + 6, Math.min(W.WALL_RIGHT - ownerF.radius - 6, f.x + throwDir * 56));
-              ownerF.x = destX;
-              ownerF.y = Math.min(ownerF.y, f.y - 12);
-              ownerF.takeHit(6, throwDir * 440, -315, "fan_slash");
-              ownerF.hitstun = 0.28;
-              ownerF.flipAnim = 0.34;
-              ownerF.flipDir = throwDir;
+              const rightBound = this.worldRight || W.WALL_RIGHT;
+              let destX = Math.max(W.WALL_LEFT + ownerF.radius + 6, Math.min(rightBound - ownerF.radius - 6, f.x + throwDir * 56));
+              for (const pl of this.pillars) {
+                if (pl.dead || pl.h < 12) continue;
+                if (ownerF.y > pl.groundY - pl.h && ownerF.y - ownerF.height < pl.groundY) {
+                  const left = pl.x - pl.w * 0.5 - ownerF.radius - 2;
+                  const right = pl.x + pl.w * 0.5 + ownerF.radius + 2;
+                  if (destX > left && destX < right) {
+                    destX = throwDir > 0 ? Math.min(destX, left) : Math.max(destX, right);
+                  }
+                }
+              }
+              if (ownerF.iFrames <= 0) {
+                ownerF.x = destX;
+                ownerF.y = Math.min(ownerF.y, f.y - 12);
+                ownerF.takeHit(6, throwDir * 440, -315, "fan_slash");
+                ownerF.hitstun = 0.28;
+                ownerF.flipAnim = 0.34;
+                ownerF.flipDur = 0.34;
+                ownerF.flipDir = throwDir;
+              }
               if (EB.audio.judoThrow) EB.audio.judoThrow();
               this.addRing(f.x, f.y - 30, 52, EB.COLORS.fanGold, 3.6, 0.28);
               this.addCallout(f.x, f.y - 72, "JUDO THROW!", "#1c5234", "#fff4c2");
@@ -3796,10 +3921,16 @@
               f.vy = Math.min(f.vy, -210);
               f.onGround = false;
               f.flipAnim = 0.26;
+              f.flipDur = 0.26;
               f.flipDir = flipDir;
+              f.lastFlipWasDirectional = f.lastMoveDir !== 0;
+              if (f.lastFlipWasDirectional) {
+                this.addCallout(f.x, f.y - 72, "ACROBAT FLIP!", "#ffffff", "#de5d87");
+              }
             }
             this._spawnSparks(fCx, fCy, f.config.color, 5);
           } else if (f.iFrames <= 0) {
+            s.hitFighters[f.index] = true;
             f.takeHit(s.damage, kbDir * s.knockback, s.kbY, s.kind);
             const ringCol =
               s.kind === "meteor_sword"

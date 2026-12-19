@@ -23,9 +23,17 @@
     }
 
     _resize() {
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.canvas.width = Math.round(W.WIDTH * this.dpr);
-      this.canvas.height = Math.round(W.HEIGHT * this.dpr);
+      const nextDpr = Math.min(2, window.devicePixelRatio || 1);
+      const targetW = Math.round(W.WIDTH * nextDpr);
+      const targetH = Math.round(W.HEIGHT * nextDpr);
+      if (nextDpr !== this.dpr || this.canvas.width !== targetW || this.canvas.height !== targetH) {
+        if (nextDpr !== this.dpr) {
+          this.bgCache = {};
+        }
+        this.dpr = nextDpr;
+        this.canvas.width = targetW;
+        this.canvas.height = targetH;
+      }
     }
 
     spawnCelebration(x, y, accentColor) {
@@ -53,15 +61,17 @@
     }
 
     updateEffects(dt) {
-      for (const cf of this.confetti) {
-        cf.age += dt;
-        cf.vy += 420 * dt;
-        cf.vx *= 0.985;
-        cf.x += cf.vx * dt;
-        cf.y += cf.vy * dt;
-        cf.rot += cf.vrot * dt;
+      if (this.confetti.length > 0) {
+        for (const cf of this.confetti) {
+          cf.age += dt;
+          cf.vy += 420 * dt;
+          cf.vx *= 0.985;
+          cf.x += cf.vx * dt;
+          cf.y += cf.vy * dt;
+          cf.rot += cf.vrot * dt;
+        }
+        this.confetti = this.confetti.filter((c) => c.age < c.maxAge);
       }
-      this.confetti = this.confetti.filter((c) => c.age < c.maxAge);
       if (this.shakeMag > 0.05) {
         this.shakeMag = Math.max(0, this.shakeMag - dt * 26);
         this.shakeX = (Math.random() * 2 - 1) * this.shakeMag;
@@ -99,10 +109,12 @@
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Serene sunlit blossom petals / breeze motes
+          // Serene sunlit blossom petals / breeze motes (keep Dojo dust motes below ceiling rafters)
           const driftX = arenaId === "falls" ? 16 : 22;
           const x = ((seed * 12.1 + time * driftX) % (W.WIDTH + 60)) - 30;
-          const y = 75 + ((seed * 5.7 + time * 9 + Math.sin(time * 1.3 + i) * 24) % (W.FLOOR_Y - 120));
+          const minY = arenaId === "dojo" ? 150 : 75;
+          const spanY = Math.max(40, W.FLOOR_Y - minY - 45);
+          const y = minY + (((seed * 5.7 + time * 9 + Math.sin(time * 1.3 + i) * 24) % spanY) + spanY) % spanY;
           ctx.globalAlpha = 0.26 + 0.16 * Math.sin(time * 2.2 + i);
           ctx.fillStyle = arenaId === "courtyard"
             ? (i % 2 === 0 ? "#f8c9cf" : "#d8efc8")
@@ -131,6 +143,10 @@
       ctx.save();
       ctx.scale(this.dpr, this.dpr);
       if (this.shakeMag > 0.05) {
+        ctx.fillStyle = world.arena.skyTop || "#262b36";
+        ctx.fillRect(0, 0, W.WIDTH, W.FLOOR_Y);
+        ctx.fillStyle = world.arena.floorBody || "#262b36";
+        ctx.fillRect(0, W.FLOOR_Y - 8, W.WIDTH, W.HEIGHT - W.FLOOR_Y + 8);
         ctx.translate(this.shakeX, this.shakeY);
       }
 
@@ -141,7 +157,7 @@
       this._drawPuddles(ctx, world.puddles, world.time);
       this._drawPillars(ctx, world.pillars, world.time);
       this._drawStuckBlades(ctx, world.stuckBlades);
-      this._drawRisingRocks(ctx, world.risingRocks, world.time);
+      this._drawRisingRocks(ctx, world.risingRocks);
 
       // Draw steam & back particles behind fighters
       for (const p of world.particles) {
@@ -205,6 +221,10 @@
       ctx.save();
       ctx.scale(this.dpr, this.dpr);
       if (this.shakeMag > 0.05) {
+        ctx.fillStyle = c.skyTop || "#6fa7cf";
+        ctx.fillRect(0, 0, W.WIDTH, W.HEIGHT * 0.55);
+        ctx.fillStyle = c.skyBottom || "#f7ebd5";
+        ctx.fillRect(0, W.HEIGHT * 0.5, W.WIDTH, W.HEIGHT * 0.5);
         ctx.translate(this.shakeX, this.shakeY);
       }
 
@@ -277,6 +297,7 @@
         grad.addColorStop(1, "rgba(230, 252, 248, 0.04)");
         ctx.fillStyle = grad;
         ctx.fillRect(wz.x, wz.y, wz.w, wz.h);
+        ctx.save();
         ctx.strokeStyle = "rgba(255, 255, 255, 0.65)";
         ctx.lineWidth = 2.4;
         ctx.lineCap = "round";
@@ -289,6 +310,7 @@
           ctx.lineTo(sx - Math.sin(time * 5 + s) * 6, Math.max(wz.y, sy - 42));
           ctx.stroke();
         }
+        ctx.restore();
       }
 
       // 2b. Bubbling Lava Pits
@@ -324,27 +346,53 @@
         ctx.stroke();
       }
 
-      // 2d. Water Refill Basins (sparkling aqua pools right on the ground!)
+      // 2d. Water Refill Basins (sparkling aqua pools — or solid crystal ice when frozen!)
       for (const wb of world.waterBasins) {
         if (wb.x + wb.w < visLeft || wb.x > visRight) continue;
-        ctx.fillStyle = C.water;
-        this._roundRect(ctx, wb.x, wb.y - 4, wb.w, 20, 8);
-        ctx.fill();
-        ctx.fillStyle = C.waterLight;
-        ctx.fillRect(wb.x + 8, wb.y - 2, wb.w - 16, 6);
-        ctx.strokeStyle = C.waterDeep;
-        ctx.lineWidth = 2;
-        this._roundRect(ctx, wb.x, wb.y - 4, wb.w, 20, 8);
-        ctx.stroke();
-        // Animated shimmering ripples
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
-        ctx.lineWidth = 2;
-        for (let rx = wb.x + 22; rx < wb.x + wb.w - 22; rx += 38) {
-          const shift = Math.sin(time * 4 + rx * 0.08) * 5;
-          ctx.beginPath();
-          ctx.moveTo(rx + shift - 8, wb.y + 1);
-          ctx.lineTo(rx + shift + 8, wb.y + 1);
+        const wbCx = wb.x + wb.w * 0.5;
+        const isFrozen =
+          world.puddles &&
+          world.puddles.some(
+            (pd) =>
+              pd.permanent &&
+              (pd.type === "ice" || pd.freezeTimer > 0) &&
+              Math.abs(pd.x - wbCx) < 12 &&
+              Math.abs(pd.y - wb.y) < 12
+          );
+        if (isFrozen) {
+          ctx.fillStyle = "rgba(138, 224, 250, 0.94)";
+          this._roundRect(ctx, wb.x, wb.y - 5, wb.w, 20, 8);
+          ctx.fill();
+          ctx.strokeStyle = C.iceDeep;
+          ctx.lineWidth = 2.2;
+          this._roundRect(ctx, wb.x, wb.y - 5, wb.w, 20, 8);
           ctx.stroke();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(wb.x + 12, wb.y - 1);
+          ctx.lineTo(wb.x + wb.w - 14, wb.y - 1);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = C.water;
+          this._roundRect(ctx, wb.x, wb.y - 4, wb.w, 20, 8);
+          ctx.fill();
+          ctx.fillStyle = C.waterLight;
+          ctx.fillRect(wb.x + 8, wb.y - 2, wb.w - 16, 6);
+          ctx.strokeStyle = C.waterDeep;
+          ctx.lineWidth = 2;
+          this._roundRect(ctx, wb.x, wb.y - 4, wb.w, 20, 8);
+          ctx.stroke();
+          // Animated shimmering ripples
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+          ctx.lineWidth = 2;
+          for (let rx = wb.x + 22; rx < wb.x + wb.w - 22; rx += 38) {
+            const shift = Math.sin(time * 4 + rx * 0.08) * 5;
+            ctx.beginPath();
+            ctx.moveTo(rx + shift - 8, wb.y + 1);
+            ctx.lineTo(rx + shift + 8, wb.y + 1);
+            ctx.stroke();
+          }
         }
       }
 
@@ -425,6 +473,21 @@
         ctx.fill();
         ctx.fillStyle = "rgba(238, 252, 255, 0.75)";
         ctx.fillRect(iw.x + 5, iw.y + 8, 8, iw.h - 16);
+        if (iw.heat > 0.05) {
+          const heatPct = Math.max(0, Math.min(1, iw.heat / 1.5));
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.95, 0.35 + heatPct * 0.6);
+          ctx.strokeStyle = heatPct > 0.6 ? C.lavaCore : C.fire;
+          ctx.lineWidth = 2.2 + heatPct * 1.8;
+          ctx.beginPath();
+          ctx.moveTo(iw.x + iw.w * 0.28, iw.y + iw.h * 0.18);
+          ctx.lineTo(iw.x + iw.w * 0.58, iw.y + iw.h * 0.44);
+          ctx.lineTo(iw.x + iw.w * 0.32, iw.y + iw.h * 0.72);
+          ctx.moveTo(iw.x + iw.w * 0.58, iw.y + iw.h * 0.44);
+          ctx.lineTo(iw.x + iw.w * 0.82, iw.y + iw.h * 0.62);
+          ctx.stroke();
+          ctx.restore();
+        }
         ctx.strokeStyle = C.iceDeep;
         ctx.lineWidth = 2.6;
         this._roundRect(ctx, iw.x, iw.y, iw.w, iw.h, 8);
@@ -506,6 +569,51 @@
         ctx.restore();
       }
 
+      // 2i-2. Volcanic Boulder Chute Archways (with rumble & ember telegraph!)
+      for (const bs of world.boulderSpawners || []) {
+        if (bs.x + 60 < visLeft || bs.x - 60 > visRight) continue;
+        const telegraph = bs.timer >= bs.period - 0.5;
+        const rumbleX = telegraph ? Math.sin(time * 52) * 2.5 : 0;
+        const rumbleY = telegraph ? Math.cos(time * 44) * 1.4 : 0;
+        ctx.save();
+        ctx.translate(bs.x + rumbleX, bs.y + rumbleY);
+        // Stone archway body
+        ctx.fillStyle = "#584945";
+        this._roundRect(ctx, -24, -26, 48, 48, 10);
+        ctx.fill();
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        // Dark arched chute mouth facing spawn direction
+        ctx.fillStyle = telegraph ? "#4a1e14" : "#221c1c";
+        ctx.beginPath();
+        ctx.arc(bs.dir * 6, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // Warm glowing telegraph core right before boulder launch
+        if (telegraph) {
+          const pulse = 0.55 + 0.45 * Math.sin(time * 34);
+          ctx.fillStyle = `rgba(255, 162, 58, ${0.45 + pulse * 0.4})`;
+          ctx.beginPath();
+          ctx.arc(bs.dir * 6, 0, 10 + pulse * 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = C.lavaCore;
+          ctx.beginPath();
+          ctx.arc(bs.dir * 6, 0, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Carved stone lintel cap
+        ctx.fillStyle = "#7a6860";
+        this._roundRect(ctx, -28, -30, 56, 10, 4);
+        ctx.fill();
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // 2j. Temple Checkpoint Lanterns!
       for (const cp of world.checkpoints) {
         if (cp.x + 60 < visLeft || cp.x - 60 > visRight) continue;
@@ -523,6 +631,17 @@
           ctx.beginPath();
           ctx.arc(cp.x, cp.y - 62, 34, 0, Math.PI * 2);
           ctx.fill();
+          if (cp.litAnim > 0) {
+            const p = Math.max(0, Math.min(1, cp.litAnim / 0.6));
+            ctx.save();
+            ctx.globalAlpha = p * 0.85;
+            ctx.strokeStyle = "#ffe885";
+            ctx.lineWidth = 2.5 + p * 2.5;
+            ctx.beginPath();
+            ctx.arc(cp.x, cp.y - 62, 22 + (1 - p) * 32, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
         }
         ctx.fillStyle = cp.lit ? "#ffe169" : "#c7ccd4";
         this._roundRect(ctx, cp.x - 13, cp.y - 74, 26, 22, 6);
@@ -593,14 +712,17 @@
         ctx.fill();
       }
 
-      // 3. Standard Interactive Elemental Layers (Pillars, Cracks, Steam, Fighters, Attacks, Particles!)
-      this._drawGroundCracks(ctx, world.groundCracks);
-      this._drawPillars(ctx, world.pillars, time);
-      this._drawStuckBlades(ctx, world.stuckBlades);
-      this._drawRisingRocks(ctx, world.risingRocks, time);
+      // 3. Standard Interactive Elemental Layers (Cracks, Puddles, Pillars, Steam, Fighters, Attacks, Particles!)
+      this._drawGroundCracks(ctx, world.groundCracks, visLeft, visRight);
+      this._drawPuddles(ctx, world.puddles, time, visLeft, visRight);
+      this._drawPillars(ctx, world.pillars, time, visLeft, visRight);
+      this._drawStuckBlades(ctx, world.stuckBlades, visLeft, visRight);
+      this._drawRisingRocks(ctx, world.risingRocks, visLeft, visRight);
 
       for (const p of world.particles) {
-        if (p.type === "steam") this._drawParticle(ctx, p, time);
+        if (p.type === "steam" && p.x + p.radius >= visLeft && p.x - p.radius <= visRight) {
+          this._drawParticle(ctx, p, time);
+        }
       }
 
       for (const f of fighters) {
@@ -612,17 +734,20 @@
       this._drawLightnings(ctx, world.lightnings, time);
 
       for (const p of world.particles) {
-        if (p.type !== "steam") this._drawParticle(ctx, p, time);
+        if (p.type !== "steam" && p.x + p.radius + 48 >= visLeft && p.x - p.radius - 48 <= visRight) {
+          this._drawParticle(ctx, p, time);
+        }
       }
 
       for (const r of world.rings) {
-        const t = r.age / r.duration;
+        if (r.x + r.radius < visLeft || r.x - r.radius > visRight) continue;
+        const t = r.age / Math.max(0.001, r.duration);
         ctx.save();
-        ctx.globalAlpha = Math.max(0, 1 - t) * 0.72;
+        ctx.globalAlpha = Math.max(0, Math.min(1, 1 - t)) * 0.72;
         ctx.strokeStyle = r.color;
         ctx.lineWidth = r.lineWidth * (1 - t * 0.5);
         ctx.beginPath();
-        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.arc(r.x, r.y, Math.max(0.5, r.radius), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -648,10 +773,16 @@
     _getArenaBackdrop(arena) {
       const cacheKey = arena.id === "dojo" ? `dojo_${arena.accentColor || "base"}` : arena.id;
       if (this.bgCache[cacheKey]) return this.bgCache[cacheKey];
+      if (arena.id === "dojo") {
+        for (const k of Object.keys(this.bgCache)) {
+          if (k.startsWith("dojo_")) delete this.bgCache[k];
+        }
+      }
       const off = document.createElement("canvas");
-      off.width = W.WIDTH;
-      off.height = W.HEIGHT;
+      off.width = Math.round(W.WIDTH * this.dpr);
+      off.height = Math.round(W.HEIGHT * this.dpr);
       const g = off.getContext("2d");
+      g.scale(this.dpr, this.dpr);
 
       if (arena.id === "temple") {
         this._paintTempleBackdrop(g, arena);
@@ -841,7 +972,7 @@
 
     _drawBackground(ctx, arena, time) {
       // 1. Crisp pre-painted layered sky, mountains, temples & atmosphere
-      ctx.drawImage(this._getArenaBackdrop(arena), 0, 0);
+      ctx.drawImage(this._getArenaBackdrop(arena), 0, 0, W.WIDTH, W.HEIGHT);
 
       // 2. Calm live animated atmospheric touches (drifting clouds, mist, waterfalls, willows, banners)
       this._drawLiveAtmosphere(ctx, arena, time);
@@ -1557,8 +1688,8 @@
     _drawLiveAtmosphere(ctx, arena, time) {
       ctx.save();
 
-      // 1. Soft painterly drifting clouds (skipped on clear moonlit sanctuary so aurora shines!)
-      if (arena.id !== "sanctuary") {
+      // 1. Soft painterly drifting clouds (skipped on clear moonlit sanctuary & indoor Training Dojo!)
+      if (arena.id !== "sanctuary" && arena.id !== "dojo") {
         const cloudTop = arena.id === "ridge" ? "rgba(255, 236, 208, 0.65)" : "rgba(255, 255, 255, 0.72)";
         const cloudBot = arena.id === "ridge" ? "rgba(218, 152, 134, 0.35)" : "rgba(182, 208, 224, 0.34)";
         const clouds = [
@@ -1625,12 +1756,15 @@
         }
 
         // Painterly cascading twin waterfalls + sparkling streaks + misty splash clouds!
-        for (const fx of [505, 775]) {
+        if (!this._fallsGrad) {
           const grad = ctx.createLinearGradient(0, 444, 0, W.FLOOR_Y);
           grad.addColorStop(0, "rgba(218, 246, 255, 0.78)");
           grad.addColorStop(0.5, "rgba(130, 212, 246, 0.55)");
           grad.addColorStop(1, "rgba(195, 242, 255, 0.75)");
-          ctx.fillStyle = grad;
+          this._fallsGrad = grad;
+        }
+        for (const fx of [505, 775]) {
+          ctx.fillStyle = this._fallsGrad;
           ctx.beginPath();
           ctx.moveTo(fx - 15, 446);
           ctx.lineTo(fx + 15, 446);
@@ -1723,22 +1857,23 @@
         }
       } else if (arena.id === "sanctuary") {
         // Serene shimmering Aurora Borealis silk ribbons waving across the open moonlit sky!
+        if (!this._auroraGrads) {
+          const g0 = ctx.createLinearGradient(110, 166 - 35, 1170, 166 + 55);
+          g0.addColorStop(0, "rgba(116, 245, 214, 0)");
+          g0.addColorStop(0.25, "rgba(116, 245, 214, 0.28)");
+          g0.addColorStop(0.55, "rgba(144, 232, 255, 0.24)");
+          g0.addColorStop(0.8, "rgba(130, 242, 222, 0.25)");
+          g0.addColorStop(1, "rgba(136, 220, 255, 0)");
+          const g1 = ctx.createLinearGradient(110, 210 - 35, 1170, 210 + 55);
+          g1.addColorStop(0, "rgba(162, 232, 255, 0)");
+          g1.addColorStop(0.32, "rgba(142, 248, 228, 0.2)");
+          g1.addColorStop(0.72, "rgba(176, 218, 255, 0.2)");
+          g1.addColorStop(1, "rgba(170, 212, 255, 0)");
+          this._auroraGrads = [g0, g1];
+        }
         for (let band = 0; band < 2; band++) {
           const baseY = 166 + band * 44;
-          const aurGrad = ctx.createLinearGradient(110, baseY - 35, 1170, baseY + 55);
-          if (band === 0) {
-            aurGrad.addColorStop(0, "rgba(116, 245, 214, 0)");
-            aurGrad.addColorStop(0.25, "rgba(116, 245, 214, 0.28)");
-            aurGrad.addColorStop(0.55, "rgba(144, 232, 255, 0.24)");
-            aurGrad.addColorStop(0.8, "rgba(130, 242, 222, 0.25)");
-            aurGrad.addColorStop(1, "rgba(136, 220, 255, 0)");
-          } else {
-            aurGrad.addColorStop(0, "rgba(162, 232, 255, 0)");
-            aurGrad.addColorStop(0.32, "rgba(142, 248, 228, 0.2)");
-            aurGrad.addColorStop(0.72, "rgba(176, 218, 255, 0.2)");
-            aurGrad.addColorStop(1, "rgba(170, 212, 255, 0)");
-          }
-          ctx.strokeStyle = aurGrad;
+          ctx.strokeStyle = this._auroraGrads[band];
           ctx.lineWidth = 32 - band * 8;
           ctx.lineCap = "round";
           ctx.beginPath();
@@ -1766,17 +1901,6 @@
           ctx.fillStyle = "#fff1bd";
           ctx.beginPath();
           ctx.arc(lx, 488, 6.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Calm softly drifting snowflakes / moonlit ice sparkles
-        ctx.fillStyle = "rgba(246, 252, 255, 0.72)";
-        for (let i = 0; i < 12; i++) {
-          const sx = ((i * 117 + Math.sin(time * 0.7 + i * 1.3) * 32 + time * 10) % W.WIDTH + W.WIDTH) % W.WIDTH;
-          const sy = (i * 59 + time * (20 + (i % 3) * 7)) % (W.FLOOR_Y - 12);
-          const sr = 1.8 + (i % 3) * 0.85;
-          ctx.beginPath();
-          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1938,30 +2062,19 @@
       }
     }
 
-    _drawPuddles(ctx, puddles, time) {
+    _drawPuddles(ctx, puddles, time, visLeft, visRight) {
+      if (!puddles || !puddles.length) return;
       for (const pd of puddles) {
+        if (!pd.permanent && pd.age >= pd.maxAge) continue;
         const halfW = pd.w * 0.5;
+        if (visLeft != null && (pd.x + halfW < visLeft || pd.x - halfW > visRight)) continue;
         const left = pd.x - halfW;
         const lifeAlpha = pd.permanent ? 1 : Math.min(1, Math.max(0.25, 1 - Math.max(0, pd.age - (pd.maxAge - 1.2)) / 1.2));
 
         ctx.save();
-        ctx.globalAlpha = lifeAlpha;
+        ctx.globalAlpha = Math.max(0, Math.min(1, lifeAlpha));
 
-        if (pd.type === "water") {
-          const isFrozen = pd.permanent && pd.freezeTimer > 0;
-          ctx.fillStyle = isFrozen ? "rgba(165, 232, 252, 0.9)" : "rgba(42, 156, 230, 0.78)";
-          this._roundRect(ctx, left, pd.y - 8, pd.w, 14, 7);
-          ctx.fill();
-
-          // Shimmer highlight line
-          ctx.strokeStyle = isFrozen ? "#ffffff" : "rgba(182, 236, 255, 0.9)";
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          const waveOffset = Math.sin(time * 4 + pd.x * 0.02) * 5;
-          ctx.moveTo(left + 14 + waveOffset, pd.y - 4);
-          ctx.lineTo(left + pd.w * 0.45 + waveOffset, pd.y - 4);
-          ctx.stroke();
-        } else if (pd.type === "ice") {
+        if (pd.type === "ice" || pd.freezeTimer > 0) {
           ctx.fillStyle = "rgba(138, 224, 250, 0.92)";
           this._roundRect(ctx, left, pd.y - 9, pd.w, 14, 6);
           ctx.fill();
@@ -1975,6 +2088,19 @@
           ctx.beginPath();
           ctx.moveTo(left + 12, pd.y - 5);
           ctx.lineTo(left + pd.w - 14, pd.y - 5);
+          ctx.stroke();
+        } else if (pd.type === "water") {
+          ctx.fillStyle = "rgba(42, 156, 230, 0.78)";
+          this._roundRect(ctx, left, pd.y - 8, pd.w, 14, 7);
+          ctx.fill();
+
+          // Shimmer highlight line
+          ctx.strokeStyle = "rgba(182, 236, 255, 0.9)";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          const waveOffset = Math.sin(time * 4 + pd.x * 0.02) * 5;
+          ctx.moveTo(left + 14 + waveOffset, pd.y - 4);
+          ctx.lineTo(left + pd.w * 0.45 + waveOffset, pd.y - 4);
           ctx.stroke();
         } else if (pd.type === "lava") {
           // Subtle warm glow around molten pool
@@ -2000,9 +2126,10 @@
       }
     }
 
-    _drawPillars(ctx, pillars, time) {
+    _drawPillars(ctx, pillars, time, visLeft, visRight) {
       for (const pl of pillars) {
         if (pl.dead || pl.h < 2) continue;
+        if (visLeft != null && (pl.x + pl.w * 0.5 + 48 < visLeft || pl.x - pl.w * 0.5 - 48 > visRight)) continue;
         const left = pl.x - pl.w * 0.5;
         const top = pl.groundY - pl.h;
 
@@ -2042,7 +2169,7 @@
         // Subtle moss cap
         if (pl.heat < 0.35) {
           ctx.fillStyle = C.earthMoss;
-          this._roundRect(ctx, left + 2, top + 1, pl.w - 4, 8, 4);
+          this._roundRect(ctx, left + 2, top + 1, pl.w - 4, Math.min(8, pl.h), 4);
           ctx.fill();
         }
 
@@ -2092,11 +2219,12 @@
       }
     }
 
-    _drawGroundCracks(ctx, cracks) {
+    _drawGroundCracks(ctx, cracks, visLeft, visRight) {
       for (const gc of cracks) {
-        const life = 1 - gc.age / gc.maxAge;
-        const alpha = Math.min(1, life * 1.45);
         const halfW = gc.width * 0.5;
+        if (visLeft != null && (gc.x + halfW < visLeft || gc.x - halfW > visRight)) continue;
+        const life = 1 - gc.age / Math.max(0.001, gc.maxAge);
+        const alpha = Math.max(0, Math.min(1, life * 1.45));
 
         ctx.save();
         ctx.globalAlpha = alpha;
@@ -2133,14 +2261,15 @@
       }
     }
 
-    _drawRisingRocks(ctx, risingRocks) {
+    _drawRisingRocks(ctx, risingRocks, visLeft, visRight) {
       for (const rr of risingRocks) {
         if (rr.dead) continue;
+        if (visLeft != null && (rr.groundX + rr.radius * 3 < visLeft || rr.groundX - rr.radius * 3 > visRight)) continue;
         ctx.save();
 
-        // Clip cleanly at the surface line so the rock visibly rips straight UP out of the ground!
+        // Clip cleanly at the surface line in local coordinates so rising rocks work across full Platformer courses!
         ctx.beginPath();
-        ctx.rect(0, 0, W.WIDTH, rr.surfaceY + 2);
+        ctx.rect(rr.groundX - rr.radius * 3, rr.surfaceY - 240, rr.radius * 6, 242);
         ctx.clip();
 
         // Vertical rising earth-dust trail linking the ground fissure up to the rising rock
@@ -2174,15 +2303,14 @@
         ctx.closePath();
         ctx.fillStyle = C.earth;
         ctx.fill();
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
 
         ctx.fillStyle = C.earthLight;
         ctx.beginPath();
         ctx.arc(-rr.radius * 0.25, -rr.radius * 0.25, rr.radius * 0.36, 0, Math.PI * 2);
         ctx.fill();
-
-        ctx.strokeStyle = C.ink;
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
 
         ctx.restore();
       }
@@ -2323,19 +2451,24 @@
           ctx.arc(origin.x, origin.y, 5.5, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Layer 1: Luminous electric-blue atmospheric glow
-          ctx.strokeStyle = "rgba(44, 123, 229, 0.36)";
+          // Layer 1: Luminous electric-blue atmospheric glow (plus golden outer aura on Kenji's redirected lightning!)
+          if (bolt.redirected) {
+            ctx.strokeStyle = "rgba(255, 206, 72, 0.48)";
+            ctx.lineWidth = 24;
+            tracePolyline(pts);
+          }
+          ctx.strokeStyle = bolt.redirected ? "rgba(255, 194, 58, 0.44)" : "rgba(44, 123, 229, 0.36)";
           ctx.lineWidth = 18;
           tracePolyline(pts);
 
-          // Layer 2: Bright cyan jagged voltage ribbon
-          ctx.strokeStyle = C.lightning;
+          // Layer 2: Bright cyan jagged voltage ribbon (golden-rimmed when redirected)
+          ctx.strokeStyle = bolt.redirected ? "#ffe27a" : C.lightning;
           ctx.lineWidth = 8.2;
           tracePolyline(pts);
 
           // Forked side arcs branching off the main bolt!
           for (const br of bolt.branches || []) {
-            ctx.strokeStyle = "rgba(94, 216, 255, 0.72)";
+            ctx.strokeStyle = bolt.redirected ? "rgba(255, 224, 110, 0.78)" : "rgba(94, 216, 255, 0.72)";
             ctx.lineWidth = 3.8;
             tracePolyline(br);
             ctx.strokeStyle = C.lightningCore;
@@ -2344,18 +2477,18 @@
           }
 
           // Layer 3: Blinding white-cyan inner lightning core
-          ctx.strokeStyle = C.lightningCore;
+          ctx.strokeStyle = bolt.redirected ? "#fffbe0" : C.lightningCore;
           ctx.lineWidth = 3.2;
           tracePolyline(pts);
 
           // Crisp origin & impact star flashes
           for (const pt of [origin, tip]) {
             const r = pt === origin ? 12 : 16;
-            ctx.fillStyle = "rgba(94, 216, 255, 0.45)";
+            ctx.fillStyle = bolt.redirected ? "rgba(255, 210, 82, 0.55)" : "rgba(94, 216, 255, 0.45)";
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = C.lightningCore;
+            ctx.fillStyle = bolt.redirected ? "#fffbe0" : C.lightningCore;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, r * 0.45, 0, Math.PI * 2);
             ctx.fill();
@@ -2370,8 +2503,8 @@
       ctx.save();
 
       if (p.type === "steam") {
-        const life = 1 - p.age / p.maxAge;
-        ctx.globalAlpha = Math.min(0.56, life * 0.68);
+        const life = 1 - p.age / Math.max(0.001, p.maxAge);
+        ctx.globalAlpha = Math.max(0, Math.min(0.56, life * 0.68));
         ctx.fillStyle = C.steam;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
@@ -2463,6 +2596,9 @@
         // Rock body shifts warmer if heating up toward Lava!
         ctx.fillStyle = p.heat > 0.45 ? "#7a4d3a" : C.earth;
         ctx.fill();
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
 
         // Highlight facet
         ctx.fillStyle = p.heat > 0.45 ? "#c96534" : C.earthLight;
@@ -2482,10 +2618,6 @@
           ctx.lineTo(p.radius * 0.18, -p.radius * 0.42);
           ctx.stroke();
         }
-
-        ctx.strokeStyle = C.ink;
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
       } else if (p.type === "ice") {
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rotation);
@@ -2525,8 +2657,8 @@
         ctx.arc(p.x - r * 0.15, p.y - r * 0.15, r * 0.48, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.type === "air") {
-        const life = 1 - p.age / p.maxAge;
-        ctx.globalAlpha = Math.min(0.9, life * 1.15);
+        const life = 1 - p.age / Math.max(0.001, p.maxAge);
+        ctx.globalAlpha = Math.max(0, Math.min(0.9, life * 1.15));
         ctx.translate(p.x, p.y);
         ctx.rotate(Math.atan2(p.vy, p.vx));
         // Clean curved wind crescent
@@ -2543,8 +2675,8 @@
         ctx.arc(-13, 0, p.radius * 0.72, -0.78, 0.78);
         ctx.stroke();
       } else if (p.type === "cyclone") {
-        const life = 1 - p.age / p.maxAge;
-        ctx.globalAlpha = Math.min(0.86, life * 1.15);
+        const life = 1 - p.age / Math.max(0.001, p.maxAge);
+        ctx.globalAlpha = Math.max(0, Math.min(0.86, life * 1.15));
         ctx.translate(p.x, p.y);
         // Infused Elemental Cyclone palette (Fire Whirl, Water Spout, Ice Twister, Rock Storm!)
         const primary =
@@ -2706,23 +2838,24 @@
           ctx.stroke();
         }
       } else if (p.type === "spark") {
-        const life = 1 - p.age / p.maxAge;
+        const life = Math.max(0, Math.min(1, 1 - p.age / Math.max(0.001, p.maxAge)));
         ctx.globalAlpha = life;
         ctx.fillStyle = p.color || C.fireCore;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius * life, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, Math.max(0.1, p.radius * life), 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.restore();
     }
 
-    _drawStuckBlades(ctx, stuckBlades) {
+    _drawStuckBlades(ctx, stuckBlades, visLeft, visRight) {
       if (!stuckBlades || !stuckBlades.length) return;
       for (const sb of stuckBlades) {
-        const life = 1 - sb.age / sb.maxAge;
+        if (visLeft != null && (sb.x + 24 < visLeft || sb.x - 24 > visRight)) continue;
+        const life = 1 - sb.age / Math.max(0.001, sb.maxAge);
         ctx.save();
-        ctx.globalAlpha = Math.min(1, life * 2.2);
+        ctx.globalAlpha = Math.max(0, Math.min(1, life * 2.2));
         ctx.translate(sb.x, sb.y);
         if (sb.isFloor) {
           // Subtle crimson caltrop warning glint on embedded floor blades!
@@ -3027,6 +3160,9 @@
 
       // 5. Bespoke Elemental & Martial Character Sprite
       ctx.save();
+      if (f.iFrames > 0 && f.hitFlash <= 0 && Math.floor(f.animTime * 18) % 2 === 0) {
+        ctx.globalAlpha = 0.62;
+      }
       const medLift = f.meditating ? -8 - Math.sin(f.animTime * 4.2) * 3.5 : f.airScooterActive ? -11 : 0;
       ctx.translate(f.x, f.y + medLift);
       if (f.gliderOpen > 0.05) {
@@ -3034,7 +3170,8 @@
       }
       if (f.flipAnim > 0) {
         // Juno's joyful acrobatic cartwheel / somersault flip (or Judo Throw tumble)!
-        const flipProg = 1 - Math.min(1, f.flipAnim / 0.34);
+        const flipDur = f.flipDur || 0.34;
+        const flipProg = 1 - Math.min(1, f.flipAnim / flipDur);
         ctx.translate(0, -28);
         ctx.rotate((f.flipDir || f.facing) * flipProg * Math.PI * 2);
         ctx.translate(0, 28);
@@ -3303,6 +3440,55 @@
         ctx.stroke();
         ctx.restore();
       }
+      if (f.caltropSlowTimer > 0) {
+        // Subtle crimson-steel foot glint & spark arc while slowed by Vesper's Caltrops!
+        ctx.save();
+        ctx.strokeStyle = "rgba(201, 56, 82, 0.78)";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y - 4, 22, -Math.PI * 0.15 + Math.sin(f.animTime * 12) * 0.25, Math.PI * 1.15);
+        ctx.stroke();
+        ctx.fillStyle = "#e6eef5";
+        for (const side of [-1, 1]) {
+          const sx = f.x + side * 16;
+          const sy = f.y - 5 + Math.sin(f.animTime * 16 + side) * 2;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - 4);
+          ctx.lineTo(sx + 2.5, sy + 2);
+          ctx.lineTo(sx - 2.5, sy + 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      if (f.shieldBrokenCooldown > 0) {
+        // Faint dashed broken-guard ring while shield is shattered!
+        ctx.save();
+        ctx.globalAlpha = 0.58;
+        ctx.strokeStyle = "#f28a6b";
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.arc(f.x, f.y - 32, 39, f.animTime * 2, f.animTime * 2 + Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (f.cleaveBuffTimer > 0) {
+        // Subtle starsteel crescent aura on Torin when Starsteel Cleave is primed!
+        ctx.save();
+        ctx.globalAlpha = 0.72 + Math.sin(f.animTime * 12) * 0.16;
+        ctx.strokeStyle = "#9ad0ff";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y - 32, 35, f.animTime * 7, f.animTime * 7 + Math.PI * 0.85);
+        ctx.stroke();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y - 32, 35, f.animTime * 7 + 0.15, f.animTime * 7 + Math.PI * 0.65);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (cfg.id === "bluefire" && f.hp < f.maxHp * T.NOVA_UNHINGED_RATIO) {
         // Nova's wild crackling Unhinged blue-electric crown halo!
         ctx.save();
@@ -3332,7 +3518,7 @@
               : cfg.id === "boomerang" || cfg.id === "dagger"
                 ? 10
                 : 6 + (cfg.id === "air" ? (f.gliderOpen || 0) * 38 : 0);
-        const tagY = f.y - 78 - extraHead;
+        const tagY = Math.max(18, f.y - 78 - extraHead);
         const isP1 = f.index === 0;
         const tagColor = isP1 ? "#2786db" : "#e05436";
         const tagLabel = isP1 ? "P1" : options.p2Tag ? options.p2Tag : options.p2IsAI ? "AI" : "P2";
@@ -3764,24 +3950,6 @@
             ctx.stroke();
           }
         }
-      } else if (id === "fire") {
-        // Kenji: Blazing amber-crimson protective flame ring!
-        ctx.fillStyle = flashed ? "rgba(255, 238, 175, 0.45)" : "rgba(243, 110, 45, 0.2)";
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = flashed ? "#fff5cc" : C.fire;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct);
-        ctx.stroke();
-
-        ctx.strokeStyle = C.fireCore;
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, r - 5, -spin * 1.2, -spin * 1.2 + Math.PI * 1.1);
-        ctx.stroke();
       } else if (id === "earth") {
         // Petra: Faceted hexagonal jade-stone Earth Armor shield!
         ctx.beginPath();
@@ -3983,7 +4151,7 @@
         ctx.lineWidth = 4;
         ctx.stroke();
       } else {
-        // Kenji's crimson sash / Aira's luminous cyan spirit ribbon
+        // Kenji's crimson sash & martial ribbons
         ctx.strokeStyle = C.ink;
         ctx.lineWidth = 9.5;
         ctx.beginPath();
@@ -4027,6 +4195,7 @@
             // Snapping forward kicking leg + bare foot!
             const kx = kickDir * (14 + ext * 17);
             const ky = -10 - ext * 15;
+            ctx.save();
             ctx.strokeStyle = C.ink;
             ctx.lineWidth = 7.5;
             ctx.lineCap = "round";
@@ -4037,6 +4206,7 @@
             ctx.strokeStyle = flash ? "#ffffff" : cfg.cloakShade;
             ctx.lineWidth = 4.5;
             ctx.stroke();
+            ctx.restore();
 
             ctx.fillStyle = flash ? "#ffffff" : cfg.skin;
             ctx.strokeStyle = C.ink;
@@ -4062,6 +4232,9 @@
             ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.ellipse(-8 + walk * 5, -4, 6.5, 4.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
             ctx.ellipse(8 - walk * 5, -4 + stompLift, 6.5, 4.2, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
@@ -4073,6 +4246,9 @@
           ctx.lineWidth = 2.2;
           ctx.beginPath();
           ctx.ellipse(-13, -7, 10.5, 5.8, -0.22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
           ctx.ellipse(13, -7, 10.5, 5.8, 0.22, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
@@ -4158,6 +4334,9 @@
             ctx.lineWidth = 1.7;
             ctx.beginPath();
             ctx.arc(-3.5, -21 + bob, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
             ctx.arc(3.5, -21 + bob, 3.5, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
@@ -4239,12 +4418,15 @@
         } else if (id === "fan") {
           // SATSUKI: Emerald Jade Duelist armor, gold pauldrons & crimson sash!
           ctx.fillStyle = "#f0c84b";
-          ctx.beginPath();
-          ctx.ellipse(-12, -33 + bob, 7.2, 4.6, -0.25, 0, Math.PI * 2);
-          ctx.ellipse(12, -33 + bob, 7.2, 4.6, 0.25, 0, Math.PI * 2);
-          ctx.fill();
           ctx.strokeStyle = C.ink;
           ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(-12, -33 + bob, 7.2, 4.6, -0.25, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.ellipse(12, -33 + bob, 7.2, 4.6, 0.25, 0, Math.PI * 2);
+          ctx.fill();
           ctx.stroke();
 
           // Golden chest armor V-plate
@@ -4323,17 +4505,6 @@
           ctx.beginPath();
           ctx.arc(0, -17.3 + bob, 3.6, 0, Math.PI * 2);
           ctx.fill();
-        } else {
-          // AIRA (Harmony Master): Ivory robe with burnished gold trim & cyan spirit sash
-          ctx.strokeStyle = "#e8b43c";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(-8, -36 + bob);
-          ctx.lineTo(0, -24 + bob);
-          ctx.lineTo(8, -36 + bob);
-          ctx.stroke();
-          ctx.fillStyle = "#5ecbf2";
-          ctx.fillRect(-15, -20 + bob, 30, 5);
         }
       }
 
@@ -4451,6 +4622,9 @@
         ctx.fillStyle = "#f2cf57";
         ctx.beginPath();
         ctx.arc(-11, bunY + 3, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
         ctx.arc(11, bunY + 3, 3.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
@@ -4463,6 +4637,9 @@
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(-headR + 0.5, headY + 1, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
         ctx.arc(headR - 0.5, headY + 1, 4, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
@@ -4643,109 +4820,16 @@
             ctx.moveTo(ex - 4, eyeY - (isWildEye ? 5.2 : 3.2));
             ctx.lineTo(ex + 4, eyeY - (isWildEye ? 3.0 : 4.8));
             ctx.stroke();
-          } else if (id === "fan") {
-          // SATSUKI: Chestnut parted bangs + iconic golden Jade fan-crest headdress!
-          ctx.fillStyle = cfg.hair;
-          ctx.strokeStyle = C.ink;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, headY - 2, headR + 0.8, Math.PI * 1.02, Math.PI * 1.98);
-          ctx.lineTo(13, headY - 4);
-          ctx.quadraticCurveTo(0, headY - 9, -13, headY - 4);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          // Emerald Jade headband base
-          ctx.fillStyle = "#28764a";
-          ctx.beginPath();
-          ctx.ellipse(0, headY - 12.5, 13.5, 4.2, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          // Iconic golden Jade scalloped fan-crest rising above the headband!
-          ctx.fillStyle = "#f0c84b";
-          ctx.beginPath();
-          ctx.moveTo(-7, headY - 14);
-          ctx.lineTo(-14, headY - 24);
-          ctx.quadraticCurveTo(0, headY - 29, 14, headY - 24);
-          ctx.lineTo(7, headY - 14);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          // Crimson crest jewel in center
-          ctx.fillStyle = "#d63b3b";
-          ctx.beginPath();
-          ctx.arc(0, headY - 19, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (id === "boomerang") {
-          // TORIN: Shaved sides with sleek top strip swept back into his wolf-tail!
-          ctx.fillStyle = cfg.hair;
-          ctx.strokeStyle = C.ink;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(-11, headY - 11);
-          ctx.quadraticCurveTo(0, headY - 18, 11, headY - 11);
-          ctx.lineTo(8, headY - 5);
-          ctx.quadraticCurveTo(0, headY - 9, -8, headY - 5);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        } else if (id === "dagger") {
-          // VESPER: Sleek jet-black sharp bangs + dramatic side cheek locks!
-          ctx.fillStyle = cfg.hair;
-          ctx.strokeStyle = C.ink;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, headY - 2, headR + 0.8, Math.PI * 0.96, Math.PI * 2.04);
-          ctx.lineTo(14.5, headY + 10);
-          ctx.lineTo(11, headY + 4);
-          ctx.lineTo(10, headY - 4);
-          ctx.lineTo(3, headY - 3);
-          ctx.lineTo(0, headY - 7);
-          ctx.lineTo(-3, headY - 3);
-          ctx.lineTo(-10, headY - 4);
-          ctx.lineTo(-11, headY + 4);
-          ctx.lineTo(-14.5, headY + 10);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        } else if (id === "chi") {
-          // JUNO: Soft parted warm-chestnut bangs + cute pink hair band!
-          ctx.fillStyle = cfg.hair;
-          ctx.strokeStyle = C.ink;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, headY - 2, headR + 0.8, Math.PI * 1.0, Math.PI * 2.0);
-          ctx.quadraticCurveTo(8, headY - 5, 1, headY - 9);
-          ctx.quadraticCurveTo(-8, headY - 5, -headR - 0.5, headY - 2);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          // Cute rose-pink acrobat headband ribbon
-          ctx.strokeStyle = "#f285aa";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, headY - 2, headR - 1.2, Math.PI * 1.15, Math.PI * 1.85);
-          ctx.stroke();
-        } else if (id === "harmony") {
-            // Aira's luminous spirit-master glowing cyan eyes!
-            ctx.fillStyle = "#8cf2ff";
-            ctx.beginPath();
-            ctx.ellipse(ex, eyeY, 3.2, 2.6, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = "#ffffff";
-            ctx.beginPath();
-            ctx.arc(ex, eyeY, 1.4, 0, Math.PI * 2);
-            ctx.fill();
           } else if (id === "air" && st.meditating) {
             // Peaceful closed meditative eyes while Zephyr meditates!
+            ctx.save();
             ctx.strokeStyle = C.ink;
             ctx.lineWidth = 2;
             ctx.lineCap = "round";
             ctx.beginPath();
             ctx.arc(ex, eyeY - 0.5, 3.0, 0.14 * Math.PI, 0.86 * Math.PI);
             ctx.stroke();
+            ctx.restore();
           } else {
             // Zephyr's bright cheerful Wind Monk eyes (glowing cyan-white in Sky Trance!)
             ctx.fillStyle = glowCharge ? "#9bf3ff" : "#3a3f4a";
@@ -4763,6 +4847,7 @@
         drawEye(eyeR);
 
         // Cute gentle mouth expression
+        ctx.save();
         ctx.strokeStyle = id === "fan" ? "#c93838" : "#6e4635";
         ctx.lineWidth = id === "fan" ? 2.1 : 1.7;
         ctx.lineCap = "round";
@@ -4789,6 +4874,7 @@
           ctx.arc(faceShift, headY + 6.5, 3.8, 0.22 * Math.PI, 0.78 * Math.PI);
         }
         ctx.stroke();
+        ctx.restore();
 
         // ---- FRONT HAIR / FOREHEAD DETAILS ----
         if (id === "water") {
@@ -4897,6 +4983,7 @@
           ctx.stroke();
 
           // Rebellious wild stray jagged strands poking out from the sides!
+          ctx.save();
           ctx.strokeStyle = cfg.hair;
           ctx.lineWidth = 2.6;
           ctx.lineCap = "round";
@@ -4908,6 +4995,7 @@
           ctx.moveTo(7, headY - 14);
           ctx.lineTo(12, headY - 22);
           ctx.stroke();
+          ctx.restore();
         } else if (id === "earth") {
           // PETRA: Iconic thick dark sweeping bangs framing her eyes!
           ctx.fillStyle = cfg.hair;
@@ -5013,28 +5101,6 @@
           ctx.beginPath();
           ctx.arc(0, headY - 2, headR - 1.2, Math.PI * 1.15, Math.PI * 1.85);
           ctx.stroke();
-        } else if (id === "harmony") {
-          // AIRA: Flowing indigo hair + glowing cyan spirit forehead emblem!
-          ctx.fillStyle = cfg.hair;
-          ctx.strokeStyle = C.ink;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, headY - 2, headR + 1, Math.PI * 1.02, Math.PI * 1.98);
-          ctx.quadraticCurveTo(6, headY - 8, 0, headY - 11);
-          ctx.quadraticCurveTo(-6, headY - 8, -headR - 0.5, headY - 2);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          // Luminous diamond spirit mark on forehead
-          ctx.fillStyle = "#9bf3ff";
-          ctx.beginPath();
-          ctx.moveTo(faceShift, headY - 10);
-          ctx.lineTo(faceShift + 3, headY - 6);
-          ctx.lineTo(faceShift, headY - 2);
-          ctx.lineTo(faceShift - 3, headY - 6);
-          ctx.closePath();
-          ctx.fill();
         }
       }
     }
@@ -5074,8 +5140,9 @@
     }
 
     _roundRect(ctx, x, y, w, h, r) {
-      const rr = Math.min(r, w * 0.5, h * 0.5);
       ctx.beginPath();
+      if (w <= 0 || h <= 0) return;
+      const rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
       ctx.moveTo(x + rr, y);
       ctx.arcTo(x + w, y, x + w, y + h, rr);
       ctx.arcTo(x + w, y + h, x, y + h, rr);
@@ -5090,10 +5157,13 @@
   // Shared HiDPI mini-portrait helper for Character Select cards & active HUD avatars!
   EB.renderPortrait = function (canvas, charConfig) {
     if (!canvas || !charConfig) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const size = 96;
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
     const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, size, size);
 
     // Soft pastel backdrop
@@ -5111,7 +5181,6 @@
       boomerang: { scale: 1.68, yOffset: 132 },
       dagger: { scale: 1.64, yOffset: 132 },
       chi: { scale: 1.76, yOffset: 134 },
-      harmony: { scale: 1.75, yOffset: 134 },
     }[charConfig.id] || { scale: 1.72, yOffset: 134 };
 
     ctx.save();
@@ -5126,6 +5195,7 @@
       glowCharge: false,
       portraitOnly: true,
     });
+    ctx.restore();
     ctx.restore();
   };
 })();

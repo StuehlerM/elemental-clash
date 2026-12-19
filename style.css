@@ -1,21 +1,15 @@
 /* Elemental Clash — Storybook Dojo & Sunlit Scroll UI */
 :root {
-  --bg-outer: #1d212b;
   --parchment-top: #fdf9f0;
   --parchment-bot: #f3ead7;
-  --parchment-glass: rgba(252, 247, 237, 0.92);
   --surface: #fffdf8;
-  --surface-tint: #f7f1e3;
   --ink: #242934;
   --ink-muted: #565f70;
-  --ink-border: rgba(36, 41, 52, 0.16);
-  --ink-strong: rgba(36, 41, 52, 0.34);
-  --p1-accent: #2786db;
-  --p2-accent: #e05436;
+  --p1-accent: #1d6cb5;
+  --p2-accent: #bf3c22;
   --gold: #dfa122;
   --gold-soft: #f7dc88;
   --jade: #33965b;
-  --radius: 18px;
   --shadow-dojo: 0 20px 48px rgba(17, 21, 30, 0.32), 0 3px 10px rgba(17, 21, 30, 0.14);
   --font-display: "Georgia", "Palatino Linotype", "Book Antiqua", serif;
   --font-ui: "Trebuchet MS", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -42,6 +36,7 @@ body {
 #app {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -51,11 +46,27 @@ body {
 #stage-wrapper {
   position: relative;
   width: min(100%, calc((100vh - 20px) * 16 / 9));
+  width: min(100%, calc((100dvh - 20px) * 16 / 9));
   aspect-ratio: 16 / 9;
   border-radius: 18px;
   overflow: hidden;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(251, 243, 224, 0.14);
   background: #f4ece0;
+}
+
+.noscript-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  background: #fdf9f0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 800;
 }
 
 #game-canvas {
@@ -126,6 +137,7 @@ kbd {
   align-items: center;
   gap: 10px;
   background: linear-gradient(180deg, rgba(253, 249, 240, 0.92) 0%, rgba(243, 234, 215, 0.88) 100%);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   padding: 7px 11px;
   border-radius: 15px;
@@ -301,7 +313,7 @@ kbd {
   font-size: 9px;
   font-weight: 900;
   letter-spacing: 0.08em;
-  color: #9a6c10;
+  color: #7c5308;
   line-height: 1;
 }
 
@@ -444,7 +456,7 @@ kbd {
   left: 14px;
   right: 14px;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   pointer-events: none;
@@ -454,6 +466,7 @@ kbd {
 .plat-hud-left,
 .plat-hud-center {
   background: linear-gradient(180deg, rgba(253, 249, 240, 0.92) 0%, rgba(243, 234, 215, 0.88) 100%);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   border: 2px solid rgba(36, 41, 52, 0.24);
   border-radius: 15px;
@@ -518,7 +531,7 @@ kbd {
 .plat-progress-wrap {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 14px;
 }
 
 .plat-progress-track {
@@ -582,13 +595,6 @@ kbd {
   pointer-events: auto;
 }
 
-/* Secret Nova Blue-Fire Easter Egg styling */
-.char-card.secret-nova {
-  border-color: #1e88ff;
-  background: linear-gradient(180deg, #e6f4ff 0%, #ffffff 100%);
-  box-shadow: 0 0 0 3px rgba(30, 136, 255, 0.26), 0 6px 16px rgba(30, 136, 255, 0.2);
-}
-
 .secret-toast {
   position: absolute;
   top: 16px;
@@ -600,7 +606,7 @@ kbd {
   gap: 8px;
   padding: 9px 20px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #0f3a7d, #1e88ff);
+  background: linear-gradient(90deg, #0e3b7a, #1459ad);
   color: #f2fbff;
   font-size: 13.5px;
   font-weight: 900;
@@ -608,7 +614,18 @@ kbd {
   border: 2px solid #9be7ff;
   box-shadow: 0 10px 26px rgba(14, 73, 181, 0.44);
   pointer-events: none;
-  animation: bannerPop 0.25s cubic-bezier(0.2, 1.3, 0.4, 1);
+  animation: toastPop 0.25s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+@keyframes toastPop {
+  from {
+    transform: translateX(-50%) scale(0.84);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(-50%) scale(1);
+    opacity: 1;
+  }
 }
 
 .secret-toast .eb-ico {
@@ -621,14 +638,16 @@ kbd {
   bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(100% - 36px);
+  max-width: calc(100% - 24px);
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 4px 14px;
   padding: 5px 14px;
   border-radius: 999px;
   background: rgba(29, 34, 44, 0.78);
+  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
   border: 1.5px solid rgba(255, 250, 238, 0.2);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
@@ -710,6 +729,7 @@ kbd {
   color: #fffdf6;
   text-shadow: 0 5px 0 rgba(36, 41, 52, 0.9), 0 14px 28px rgba(0, 0, 0, 0.36);
   -webkit-text-stroke: 2px #242934;
+  paint-order: stroke fill;
 }
 
 .banner-sub {
@@ -733,6 +753,7 @@ kbd {
   align-items: center;
   justify-content: center;
   background: rgba(24, 29, 38, 0.28);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   z-index: 20;
   padding: 16px;
@@ -741,12 +762,15 @@ kbd {
 #screen-guide {
   z-index: 30;
   background: rgba(20, 24, 34, 0.48);
+  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
 
 /* ==================== TITLE SCREEN ==================== */
 .title-card {
   width: min(1060px, 96%);
+  max-height: 94%;
+  overflow-y: auto;
   border-radius: 26px;
   padding: 18px 24px 22px;
   text-align: center;
@@ -837,7 +861,7 @@ kbd {
 
 .mode-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 11px;
   margin-top: 18px;
 }
@@ -921,6 +945,7 @@ kbd {
 }
 
 .mode-name {
+  display: block;
   font-family: var(--font-display);
   font-size: 18px;
   font-weight: 900;
@@ -928,6 +953,7 @@ kbd {
 }
 
 .mode-desc {
+  display: block;
   margin-top: 3px;
   font-size: 12px;
   font-weight: 700;
@@ -953,13 +979,13 @@ kbd {
 .mode-card.selected .mode-cta {
   opacity: 1;
   transform: translateY(0);
-  background: #2786db;
+  background: #1d6cb5;
   color: #ffffff;
 }
-.mode-card.mode-ai.selected .mode-cta { background: #2f8e5b; }
-.mode-card.mode-sandbox.selected .mode-cta { background: #d6931a; }
-.mode-card.mode-adventure.selected .mode-cta { background: #2488b8; }
-.mode-card.mode-dojo.selected .mode-cta      { background: #c85038; }
+.mode-card.mode-ai.selected .mode-cta { background: #217547; }
+.mode-card.mode-sandbox.selected .mode-cta { background: #9c6200; }
+.mode-card.mode-adventure.selected .mode-cta { background: #1b6e99; }
+.mode-card.mode-dojo.selected .mode-cta      { background: #b53f27; }
 
 .menu-hint {
   margin-top: 15px;
@@ -1070,7 +1096,7 @@ kbd {
 .select-vs-badge.coop-badge {
   width: 52px;
   font-size: 10.5px;
-  background: linear-gradient(180deg, #2c8a53 0%, #1f673d 100%);
+  background: linear-gradient(180deg, #1f7042 0%, #165430 100%);
 }
 
 .picker-panel {
@@ -1143,7 +1169,7 @@ kbd {
 
 .roster-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 7px;
 }
 
@@ -1164,6 +1190,13 @@ kbd {
   border-color: rgba(36, 41, 52, 0.36);
 }
 
+/* Secret Nova Blue-Fire Easter Egg styling (placed after :hover so blue border wins) */
+.char-card.secret-nova {
+  border-color: #1e88ff;
+  background: linear-gradient(180deg, #e6f4ff 0%, #ffffff 100%);
+  box-shadow: 0 0 0 3px rgba(30, 136, 255, 0.26), 0 6px 16px rgba(30, 136, 255, 0.2);
+}
+
 .char-card.selected-p1 {
   border-color: var(--p1-accent);
   background: linear-gradient(180deg, #ebf6ff 0%, #ffffff 100%);
@@ -1179,6 +1212,7 @@ kbd {
 }
 
 .char-card-portrait-wrap {
+  display: block;
   position: relative;
   width: clamp(38px, 4.1vw, 50px);
   height: clamp(38px, 4.1vw, 50px);
@@ -1186,6 +1220,7 @@ kbd {
 }
 
 .char-card-portrait {
+  display: block;
   width: 100%;
   height: 100%;
   border-radius: 50%;
@@ -1211,6 +1246,7 @@ kbd {
 }
 
 .char-card-name {
+  display: block;
   font-size: 12px;
   font-weight: 900;
   color: var(--ink);
@@ -1218,6 +1254,7 @@ kbd {
 }
 
 .char-card-elem {
+  display: block;
   font-size: 9.8px;
   font-weight: 700;
   color: var(--ink-muted);
@@ -1282,7 +1319,7 @@ kbd {
 /* Compact visual attribute bars (HP / Speed / Jump) */
 .char-stats-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1323,7 +1360,7 @@ kbd {
 
 .char-moves {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -1404,12 +1441,14 @@ kbd {
 }
 
 .course-swatch-strip {
+  display: block;
   height: 11px;
   width: 100%;
   border-bottom: 1.5px solid rgba(36, 41, 52, 0.16);
 }
 
 .course-card-body {
+  display: block;
   padding: 8px 11px 9px;
 }
 
@@ -1434,14 +1473,16 @@ kbd {
   letter-spacing: 0.05em;
   padding: 2px 7px;
   border-radius: 999px;
+  background: #475569;
   color: #ffffff;
 }
 
-.course-diff-easy   { background: #3b995e; }
-.course-diff-medium { background: #d6762c; }
-.course-diff-master { background: #3a68b8; }
+.course-diff-easy   { background: #237544; }
+.course-diff-medium { background: #a34f10; }
+.course-diff-hard   { background: #a82828; }
 
 .course-card-highlight {
+  display: block;
   margin-top: 3px;
   font-size: 11.2px;
   font-weight: 700;
@@ -1564,16 +1605,16 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: linear-gradient(180deg, #3cb468 0%, #27884b 100%);
+  background: linear-gradient(180deg, #247a43 0%, #1b6335 100%);
   color: #ffffff;
-  border: 2px solid #1d6437;
+  border: 2px solid #144d29;
   border-radius: 13px;
   padding: 8px 18px;
   font-size: 14px;
   font-weight: 900;
   cursor: pointer;
   font-family: inherit;
-  box-shadow: 0 5px 14px rgba(39, 136, 75, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 5px 14px rgba(27, 99, 53, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
 }
 
@@ -1593,8 +1634,12 @@ kbd {
 /* ==================== ELEMENTS & CONTROLS GUIDE MODAL ==================== */
 .guide-card {
   width: min(920px, 95%);
+  max-height: 94%;
+  overflow-y: auto;
   border-radius: 24px;
   padding: 18px 24px 20px;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .guide-header {
@@ -1739,6 +1784,8 @@ kbd {
 /* ==================== MODAL CARDS (PAUSE / VICTORY) ==================== */
 .modal-card {
   width: min(440px, 92%);
+  max-height: 94%;
+  overflow-y: auto;
   border-radius: 24px;
   padding: 22px 26px;
   text-align: center;
@@ -1778,7 +1825,6 @@ kbd {
 
 .victory-portrait-ring canvas {
   border-radius: 50%;
-  overflow: hidden;
 }
 
 .victory-mini-crest {
@@ -1887,8 +1933,6 @@ kbd {
 }
 
 .dojo-preview-panel {
-  display: flex;
-  flex-direction: column;
   gap: 10px;
 }
 
@@ -1960,19 +2004,25 @@ kbd {
   z-index: 12;
 }
 
-.dojo-overlay.hints-hidden .dojo-checklist-card,
-.dojo-overlay.hints-hidden .dojo-switcher {
+.dojo-overlay.hints-hidden .dojo-checklist-card {
   opacity: 0;
   pointer-events: none;
   transform: translateY(-6px);
 }
 
+.dojo-overlay.hints-hidden .dojo-switcher {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+}
+
 .dojo-checklist-card {
   position: absolute;
-  top: 84px;
+  top: 108px;
   left: 14px;
-  width: 226px;
+  width: 236px;
   background: rgba(255, 250, 239, 0.86);
+  -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
   border: 2px solid rgba(39, 44, 54, 0.22);
   border-left: 4.5px solid #c85038;
@@ -2007,7 +2057,7 @@ kbd {
 }
 
 .dojo-progress-pill.mastered {
-  background: #2f8e5b;
+  background: #217547;
   color: #ffffff;
 }
 
@@ -2108,6 +2158,10 @@ kbd {
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 
+.dojo-mini-btn kbd {
+  padding: 1px 4px;
+}
+
 .dojo-mini-btn:hover {
   border-color: rgba(39, 44, 54, 0.48);
   background: #fdf6e7;
@@ -2130,10 +2184,14 @@ kbd {
   bottom: 42px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100% - 24px);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   background: rgba(30, 35, 46, 0.78);
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   border: 1.5px solid rgba(255, 255, 255, 0.18);
   border-radius: 999px;
@@ -2175,4 +2233,143 @@ kbd {
   font-size: 9.5px;
   font-weight: 900;
   opacity: 0.75;
+}
+
+/* ==================== ACCESSIBILITY: FOCUS & REDUCED MOTION ==================== */
+button:focus-visible,
+.mode-card:focus-visible,
+.char-card:focus-visible,
+.course-card:focus-visible,
+.modal-btn:focus-visible,
+.pill-btn:focus-visible,
+.icon-btn:focus-visible,
+.opt-pill:focus-visible,
+.step-btn:focus-visible,
+.start-btn:focus-visible,
+.picker-status-btn:focus-visible,
+.dojo-mini-btn:focus-visible,
+.dojo-switch-pill:focus-visible {
+  outline: 3px solid #1d6fc2;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb,
+  .hp-track.hp-low,
+  .hud-side.hud-hit {
+    animation: none !important;
+  }
+
+  .banner,
+  .secret-toast {
+    animation: none !important;
+  }
+
+  .mode-card,
+  .char-card,
+  .course-card,
+  .modal-btn,
+  .pill-btn,
+  .icon-btn,
+  .start-btn,
+  .dojo-checklist-card,
+  .dojo-switcher,
+  .controls-bar {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ==================== RESPONSIVE BREAKPOINTS ==================== */
+@media (max-width: 1040px) {
+  .mode-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .hud {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .hud-side {
+    padding: 6px 8px;
+    gap: 7px;
+  }
+
+  .hud-avatar {
+    width: 40px;
+    height: 40px;
+  }
+
+  .controls-bar {
+    border-radius: 14px;
+    font-size: 10.5px;
+    padding: 4px 10px;
+    gap: 4px 10px;
+  }
+
+  .dojo-checklist-card {
+    top: 102px;
+    width: 214px;
+  }
+
+  .dojo-switcher {
+    border-radius: 14px;
+    padding: 4px 6px;
+  }
+}
+
+@media (max-width: 780px) {
+  .title-card,
+  .guide-card {
+    padding: 14px 16px 16px;
+  }
+
+  .mode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .mode-card {
+    padding: 12px 10px 10px;
+  }
+
+  .select-columns,
+  .select-columns.solo-select {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .select-vs-badge {
+    margin: 0 auto;
+  }
+
+  .guide-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rx-list,
+  .guide-controls-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hud-avatar {
+    display: none;
+  }
+
+  .hud-subrow {
+    font-size: 10px;
+  }
+
+  .dojo-checklist-card {
+    width: 196px;
+    padding: 6px 7px;
+  }
+
+  .dojo-switcher {
+    bottom: 38px;
+  }
+
+  .dojo-switch-pill {
+    padding: 2px 6px;
+    font-size: 9.8px;
+  }
 }

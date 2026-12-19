@@ -156,7 +156,7 @@
       drills: [
         { id: "fan_dance", label: "3-Hit Fan Dance", hint: "Tap Space 3 times in quick rhythm" },
         { id: "fan_whirl", label: "Whirlwind Lunge", hint: "Hold Space & release" },
-        { id: "fan_parry", label: "Jade Parry", hint: "Hold S vs incoming shot" },
+        { id: "fan_parry", label: "Jade Parry", hint: "Press/Hold S as shot arrives" },
         { id: "fan_riposte", label: "Golden Riposte!", hint: "Attack while fans glow gold" },
         { id: "fan_judo", label: "Judo Throw!", hint: "Hold S when dummy rushes melee" },
       ],
@@ -176,17 +176,17 @@
         { x: 880, y: 472, w: 215, h: 20 },
       ],
       drills: [
-        { id: "boom_trick", label: "Trick Shot Ricochet", hint: "Hold Space to bounce off a wall" },
+        { id: "boom_trick", label: "Trick Shot Ricochet", hint: "Hold Space to throw & bounce off wall" },
         { id: "boom_recall", label: "Tactical Recall", hint: "Tap S while Boomerang flies out" },
         { id: "boom_catch", label: "Catch -> Cleave Ready", hint: "Hit dummy & catch returning Boomerang" },
         { id: "boom_cleave", label: "Starsteel Cleave!", hint: "Tap Space with glowing sword" },
-        { id: "boom_heavy", label: "Heavy Sword Lunge", hint: "Hold Space while Boomerang is out" },
+        { id: "boom_heavy", label: "Heavy Sword Lunge", hint: "Throw boomerang, then Hold Space" },
       ],
     },
     dagger: {
       subtitle: "Wall-Pin Target · Patrolling Floor Dummy · Shots",
       setupDesc: "A patrolling dummy walks near the right wall (for Cloak Pinning & Floor Caltrops) and lobs shots (for Counter-Flick!).",
-      dummyCharId: "air",
+      dummyCharId: "boomerang",
       startHpRatio: 1.0,
       p1Spawn: { x: 300, y: 580 },
       p2Spawn: { x: 960, y: 580 },
@@ -202,7 +202,7 @@
         { id: "dag_pin", label: "Cloak Pin (Sleeve Dart)", hint: "Hold Space to root dummy" },
         { id: "dag_bullseye", label: "Bullseye Precision Crit", hint: "Tap Space on a pinned dummy" },
         { id: "dag_caltrop", label: "Floor Caltrop Trip", hint: "Stick knives in floor along patrol" },
-        { id: "dag_counter", label: "Blade Counter-Flick", hint: "Hold S vs dummy's incoming shot" },
+        { id: "dag_counter", label: "Blade Counter-Flick", hint: "Press/Hold S as shot arrives" },
       ],
     },
     chi: {
@@ -224,7 +224,7 @@
         { id: "chi_vault_head", label: "Head-Vault Bounce", hint: "Drop onto dummy's shoulders" },
         { id: "chi_circus", label: "Circus Vault Cross-Up", hint: "Hold Space to leap over wall/dummy" },
         { id: "chi_limblock", label: "Chi Seal -> Limb Lock!", hint: "Land 2 quick Chi Strikes in a row" },
-        { id: "chi_flip", label: "Directional Guard Flip", hint: "Hold A/D + S against incoming shot" },
+        { id: "chi_flip", label: "Directional Guard Flip", hint: "Hold A/D + S as shot arrives" },
       ],
     },
   };
@@ -240,10 +240,8 @@
       this.drillTimer = 1.6;
       this.drillPhase = 0;
       this.propTimer = 0.6;
-      this.seenCalloutCount = 0;
       this.dummyShieldTimer = 0;
       this.dummyApproachTimer = 0;
-      this.dummyAttackTap = false;
       this.onChecklistChange = null;
     }
 
@@ -280,7 +278,7 @@
       this.propTimer = 0.4;
       this.dummyShieldTimer = 0;
       this.dummyApproachTimer = 0;
-      this.lowHpMode = this.config.startHpRatio < 0.9;
+      this.lowHpMode = false;
 
       // Apply starting HP (e.g., Maren starts slightly wounded so Healing Waters works immediately!)
       p1.hp = Math.round(p1.maxHp * (this.config.startHpRatio || 1.0));
@@ -358,13 +356,19 @@
       const id = this.charId;
       if (id === "earth") {
         // Keep 2-3 kickable loose stones near Petra so Ground-Rock Kick is always testable
-        const looseRocks = world.particles.filter((p) => !p.dead && p.type === "stone").length;
-        if (looseRocks < 2) {
-          for (let i = 0; i < (initial ? 3 : 1); i++) {
+        // Initial stones start at x=455 (>115px from Petra's x=310 spawn) so Seismic Pop works at spawn
+        const stones = world.particles.filter((p) => !p.dead && p.type === "stone");
+        if (stones.length < 2) {
+          const count = initial ? 3 : 1;
+          for (let i = 0; i < count; i++) {
+            let sx = initial ? 455 + i * 50 : 455;
+            if (!initial && stones.some((s) => Math.abs(s.x - sx) < 36)) {
+              sx += 60;
+            }
             world.spawnParticle({
               type: "stone",
               owner: -1,
-              x: 410 + i * 44,
+              x: sx,
               y: W.FLOOR_Y - 16,
               vx: 0,
               vy: 0,
@@ -378,12 +382,14 @@
         }
       } else if (id === "fire" || id === "bluefire") {
         // Keep a couple of boulders ready to melt into Lava!
-        const stones = world.particles.filter((p) => !p.dead && p.type === "stone").length;
-        if (stones < 2) {
+        const stones = world.particles.filter((p) => !p.dead && p.type === "stone");
+        if (stones.length < 2) {
+          const baseX = id === "bluefire" ? 660 : 620;
+          const freeX = stones.some((s) => Math.abs(s.x - baseX) < 36) ? baseX + 60 : baseX;
           world.spawnParticle({
             type: "stone",
             owner: -1,
-            x: id === "bluefire" ? 660 : 620,
+            x: freeX,
             y: W.FLOOR_Y - 18,
             vx: 0,
             vy: 0,
@@ -395,47 +401,59 @@
           });
         }
       } else if (id === "air") {
-        // Keep a permanent-feeling Lava Strip in center for Air Scooter skimming!
+        // Keep a permanent Lava Strip in center for Air Scooter skimming!
         const hasLava = world.puddles.some((pd) => pd.type === "lava");
         if (!hasLava) {
-          world.spawnPuddle(620, W.FLOOR_Y, 155, "lava", -1);
+          const pd = world.spawnPuddle(620, W.FLOOR_Y, 155, "lava", -1);
+          if (pd) {
+            pd.maxAge = 9999;
+            pd.permanent = true;
+          }
         }
-        // Gently dispense hovering elemental orbs beside the Lava Strip for Elemental Cyclone infusion!
-        const orbCount = world.particles.filter(
+        // Gently dispense hovering elemental orbs in independent left/right slots for Elemental Cyclone infusion!
+        const orbs = world.particles.filter(
           (p) => !p.dead && p.owner === -1 && (p.type === "fire" || p.type === "water" || p.type === "ice")
-        ).length;
-        if (orbCount < 2) {
-          const types = ["fire", "water", "ice"];
-          const pick = types[Math.floor(world.time * 0.7 + orbCount) % types.length];
-          const orbX = orbCount === 0 ? 455 : 785;
-          world.spawnParticle({
-            type: pick,
-            owner: -1,
-            x: orbX,
-            y: W.FLOOR_Y - 76,
-            vx: 0,
-            vy: 0,
-            gravityScale: 0,
-            radius: 13,
-            damage: 0,
-            maxAge: 6.5,
-          });
-        }
+        );
+        const orbSlots = [455, 785];
+        const types = ["fire", "water", "ice"];
+        orbSlots.forEach((orbX, slotIdx) => {
+          if (!orbs.some((o) => Math.abs(o.x - orbX) < 42)) {
+            const pick = types[Math.floor(world.time * 0.7 + slotIdx) % types.length];
+            world.spawnParticle({
+              type: pick,
+              owner: -1,
+              x: orbX,
+              y: W.FLOOR_Y - 76,
+              vx: 0,
+              vy: 0,
+              gravityScale: 0,
+              radius: 13,
+              damage: 0,
+              maxAge: 6.5,
+            });
+          }
+        });
       } else if (id === "boomerang") {
         // Keep a standing Stone Wall on the left-center (x=500) for Trick Shot bank bounces & Starsteel Cleave, leaving a wide open lane to the dummy!
         const hasWall = world.pillars.some((pl) => !pl.dead && pl.owner === 1);
         if (!hasWall) {
           const pl = world.spawnPillar(500, W.FLOOR_Y, 1, 500, 1);
-          pl.maxAge = 24;
-          pl.hp = 32;
+          if (pl) {
+            pl.maxAge = 24;
+            pl.maxHp = 32;
+            pl.hp = 32;
+          }
         }
       } else if (id === "chi") {
         // Keep a central Stone Wall for Wall-Kick & Circus Vault practice!
         const hasWall = world.pillars.some((pl) => !pl.dead && pl.owner === 1);
         if (!hasWall) {
           const pl = world.spawnPillar(580, W.FLOOR_Y, 1, 580, 1);
-          pl.maxAge = 24;
-          pl.hp = 40;
+          if (pl) {
+            pl.maxAge = 24;
+            pl.maxHp = 40;
+            pl.hp = 40;
+          }
         }
       }
     }
@@ -445,9 +463,13 @@
       const empty = { left: false, right: false, up: false, down: false, bend: false };
       if (!dummy || !p1) return empty;
 
-      // Always keep dummy alive and smoothly recovering HP in Dojo!
-      if (dummy.hp < dummy.maxHp * 0.35) {
-        dummy.hp = Math.min(dummy.maxHp, dummy.hp + dt * 38);
+      // Always keep dummy alive and recover cleanly (keep Nova dummy above 45% Unhinged threshold!)
+      const minDummyHp = dummy.config && dummy.config.id === "bluefire" ? Math.ceil(dummy.maxHp * 0.52) : 15;
+      if (dummy.hp < minDummyHp) dummy.hp = minDummyHp;
+      if (dummy.hp < dummy.maxHp * 0.55) {
+        dummy.hp = Math.min(dummy.maxHp * 0.55, dummy.hp + dt * 34);
+      } else if (dummy.regenDelay <= T.SANDBOX_REGEN_DELAY - 1.4 && dummy.hp < dummy.maxHp) {
+        dummy.hp = Math.min(dummy.maxHp, dummy.hp + dt * 34);
       }
 
       if (!this.drillsActive) {
@@ -463,6 +485,8 @@
       const dx = p1.x - dummy.x;
       const dist = Math.abs(dx);
       const dirToP1 = dx >= 0 ? 1 : -1;
+      const dummyDisabled =
+        dummy.hitstun > 0 || dummy.frozenTimer > 0 || dummy.chiBlockedTimer > 0 || dummy.limbLockTimer > 0;
 
       // 1. Maren Dojo: Stone bot steps through the water pool & lobs stones (great for Flash-Freeze & Octopus Parry!)
       if (id === "water") {
@@ -479,13 +503,13 @@
       if (id === "fire") {
         const anchorX = 820;
         const move = Math.abs(dummy.x - anchorX) > 36 ? Math.sign(anchorX - dummy.x) : 0;
-        if (this.drillTimer <= 0 && dist < 640) {
+        if (this.drillTimer <= 0 && dist < 640 && !dummyDisabled) {
           this.drillTimer = 3.4;
           const ang = Math.atan2(p1.y - p1.height * 0.56 - (dummy.y - dummy.height * 0.56), p1.x - dummy.x);
           dummy.aimAngle = ang;
           dummy.facing = dirToP1;
           world.addCallout(dummy.x, dummy.y - 82, "LIGHTNING INCOMING!", "#0d3b66", "#d4f2ff");
-          if (EB.audio.castLightning) EB.audio.castLightning();
+          if (EB.audio && EB.audio.castLightning) EB.audio.castLightning();
           world.spawnLightning({
             owner: dummy.index,
             angle: ang,
@@ -534,7 +558,7 @@
       // 6. Satsuki Dojo: Alternates Melee Rush (Judo Throw!) and Shot (Jade Parry -> Riposte!)
       if (id === "fan") {
         if (this.dummyApproachTimer > 0) {
-          if (dist < 105 && dummy.bendCooldown <= 0 && dummy.hitstun <= 0) {
+          if (dist < 105 && dummy.bendCooldown <= 0 && !dummyDisabled) {
             this.dummyApproachTimer = 0;
             return { left: false, right: false, up: false, down: false, bend: true, bendTap: true };
           }
@@ -582,9 +606,12 @@
         const anchorX = 830;
         const move = Math.abs(dummy.x - anchorX) > 32 ? Math.sign(anchorX - dummy.x) : 0;
         if (this.drillTimer <= 0) {
-          this.drillTimer = 3.2;
+          this.drillTimer = 2.3;
           this.drillPhase = (this.drillPhase + 1) % 2;
           if (this.drillPhase === 0) {
+            if (!this.completed.has("chi_flip")) {
+              world.addCallout(dummy.x, dummy.y - 80, "FIREBALL! (A/D+S)", "#7a1d3d", "#ffdbe8");
+            }
             this._lobTrainingShot(world, dummy, p1, "fire", 425);
           } else {
             this.dummyShieldTimer = 1.2;
@@ -603,9 +630,45 @@
     }
 
     _lobTrainingShot(world, dummy, target, type, spd) {
+      if (
+        !dummy ||
+        !target ||
+        dummy.hitstun > 0 ||
+        dummy.frozenTimer > 0 ||
+        dummy.chiBlockedTimer > 0 ||
+        dummy.limbLockTimer > 0
+      ) {
+        return;
+      }
       const ox = dummy.x + (target.x >= dummy.x ? 26 : -26);
       const oy = dummy.y - dummy.height * 0.56;
-      const ang = Math.atan2(target.y - target.height * 0.52 - oy, target.x - ox);
+      const tx = target.x;
+      const ty = target.y - target.height * 0.52;
+      const dx = tx - ox;
+      const dy = ty - oy;
+      const dist = Math.hypot(dx, dy);
+
+      // Check whether a central Stone Wall sits between dummy and P1 (e.g. Juno / Torin Dojo)
+      const minX = Math.min(ox, tx);
+      const maxX = Math.max(ox, tx);
+      const wallBetween =
+        world.pillars &&
+        world.pillars.some((pl) => !pl.dead && pl.x > minX + 20 && pl.x < maxX - 20);
+
+      let gScale =
+        type === "stone" ? 1.0 : type === "water" ? 0.85 : type === "dagger" ? 0.14 : 0;
+      if (type === "fire" && wallBetween) {
+        // Loft training fireballs high over the central Stone Wall so Juno can Guard Flip them cleanly
+        gScale = 0.9;
+      }
+      const g = W.GRAVITY * gScale;
+      let flightT = Math.max(0.28, Math.min(0.85, dist / Math.max(180, spd)));
+      if (wallBetween && flightT < 0.88) flightT = 0.88;
+
+      const vx = dx / flightT;
+      const vy = (dy - 0.5 * g * flightT * flightT) / flightT;
+      const ang = Math.atan2(vy, vx);
+
       dummy.aimAngle = ang;
       dummy.facing = target.x >= dummy.x ? 1 : -1;
       dummy.castAnim = 0.22;
@@ -614,34 +677,49 @@
         owner: dummy.index,
         x: ox,
         y: oy,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - (type === "stone" || type === "water" ? 95 : 0),
+        vx,
+        vy,
+        gravityScale: gScale,
         radius: type === "dagger" ? 12 : 13,
         damage: 5,
         knockback: 180,
         rotation: ang,
-        maxAge: 2.2,
+        maxAge: Math.max(2.2, flightT + 1.0),
       });
-      if (type === "fire") EB.audio.castFire(false);
-      else if (type === "water") EB.audio.castWater(false);
-      else if (type === "dagger" && EB.audio.bladeThrow) EB.audio.bladeThrow(false);
-      else if (type === "stone") EB.audio.castEarth(false);
+      if (EB.audio) {
+        if (type === "fire" && EB.audio.castFire) EB.audio.castFire(false);
+        else if (type === "water" && EB.audio.castWater) EB.audio.castWater(false);
+        else if (type === "dagger" && EB.audio.bladeThrow) EB.audio.bladeThrow(false);
+        else if (type === "stone" && EB.audio.castEarth) EB.audio.castEarth(false);
+      }
+    }
+
+    // Observe newly-spawned projectiles/slashes before world.step() removes point-blank despawns
+    observeBeforeStep(world, p1, p2) {
+      if (!world || !p1 || !p2) return;
+      this._checkDrills(world, p1, p2);
     }
 
     // Tick adaptive prop maintenance & automatic live Skill Checklist tracking!
     step(dt, world, p1, p2) {
+      if (!world || !p1 || !p2) return;
       this.propTimer -= dt;
       if (this.propTimer <= 0) {
         this.propTimer = 1.6;
         this._seedProps(world, p1, p2, false);
       }
 
-      // Keep P1 comfortably alive in Dojo (never KO'd!), pausing auto-regen if lowHpMode is toggled on
+      // Keep P1 comfortably alive in Dojo (never KO'd!), pausing auto-regen in Low HP mode or before Maren completes Healing Waters
       if (p1.hp < 15) p1.hp = 15;
-      if (!this.lowHpMode && p1.regenDelay <= 0 && p1.hp < p1.maxHp) {
+      const pauseRegen = this.lowHpMode || (this.charId === "water" && !this.completed.has("water_heal"));
+      if (!pauseRegen && p1.regenDelay <= 0 && p1.hp < p1.maxHp) {
         p1.hp = Math.min(p1.maxHp, p1.hp + dt * 10);
       }
 
+      this._checkDrills(world, p1, p2);
+    }
+
+    _checkDrills(world, p1, p2) {
       const id = this.charId;
       const hasCallout = (txt) => world.callouts.some((c) => c.age < 0.2 && c.text === txt);
 
@@ -674,13 +752,18 @@
           this._markDone("earth_seismic", world, p1);
         }
         if (world.pillars.some((pl) => pl.sliding && pl.pushOwner === 0)) this._markDone("earth_wall_shove", world, p1);
-        if (p1.kickAnim > 0 && world.particles.some((p) => p.type === "stone" && p.owner === 0 && Math.abs(p.vx) > 250)) {
+        if (world.particles.some((p) => p.type === "stone" && p.owner === 0 && p.kickedFromGround && Math.hypot(p.vx, p.vy) > 160)) {
           this._markDone("earth_kick", world, p1);
         }
         if (hasCallout("SEISMIC SLAM!")) this._markDone("earth_slam", world, p1);
         if (hasCallout("METAL WARP!")) this._markDone("earth_metal", world, p1);
       } else if (id === "air") {
-        if (p1.airScooterActive) this._markDone("air_scooter", world, p1);
+        if (
+          p1.airScooterActive &&
+          world.puddles.some((pd) => pd.type === "lava" && Math.abs(p1.x - pd.x) < pd.w * 0.5 + 26)
+        ) {
+          this._markDone("air_scooter", world, p1);
+        }
         if (world.particles.some((p) => p.type === "cyclone" && p.owner === 0 && p.infused)) {
           this._markDone("air_cyclone", world, p1);
         }
@@ -706,11 +789,11 @@
         if (hasCallout("RECALL!")) this._markDone("boom_recall", world, p1);
         if (p1.cleaveBuffTimer > 0) this._markDone("boom_catch", world, p1);
         if (hasCallout("STARSTEEL CLEAVE!")) this._markDone("boom_cleave", world, p1);
-        if (world.slashes.some((s) => s.owner === 0 && s.kind === "meteor_sword" && s.reach >= 146)) {
+        if (world.slashes.some((s) => s.owner === 0 && s.kind === "meteor_sword" && s.heavy)) {
           this._markDone("boom_heavy", world, p1);
         }
       } else if (id === "dagger") {
-        if (!p1.onGround && p1.castAnim > 0 && world.particles.some((p) => p.type === "dagger" && p.owner === 0 && !p.pins)) {
+        if (world.particles.some((p) => p.type === "dagger" && p.owner === 0 && !p.pins && p.airThrown)) {
           this._markDone("dag_air", world, p1);
         }
         if (p2.rootedTimer > 0 || hasCallout("CLOAK PINNED!")) this._markDone("dag_pin", world, p1);
@@ -722,7 +805,7 @@
         if (hasCallout("HEAD VAULT!")) this._markDone("chi_vault_head", world, p1);
         if (world.slashes.some((s) => s.owner === 0 && s.kind === "chi_flurry")) this._markDone("chi_circus", world, p1);
         if (p2.limbLockTimer > 0 || hasCallout("LIMB LOCK!")) this._markDone("chi_limblock", world, p1);
-        if (p1.shieldFlash > 0 && p1.flipAnim > 0) this._markDone("chi_flip", world, p1);
+        if (p1.shieldFlash > 0 && p1.flipAnim > 0 && p1.lastFlipWasDirectional) this._markDone("chi_flip", world, p1);
       }
     }
   }

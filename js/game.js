@@ -53,7 +53,8 @@
       this.roundPhase = "fight"; // "intro" | "fight" | "ko"
       this.phaseTimer = 0;
       this.timeScale = 1;
-      this.winnerIdx = 0;
+      this._autoLaunchTimer = null;
+      this._hudCache = {};
       this._prevHudHp = [100, 100];
       this._prevLightningCount = 0;
       this._prevLavaStats = 0;
@@ -93,18 +94,34 @@
         const raw =
           window.localStorage.getItem("elemental_clash_course_records_v1") ||
           window.localStorage.getItem("elementbend_course_records_v1");
-        return raw ? JSON.parse(raw) : {};
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+        const clean = {};
+        for (const key of Object.keys(parsed)) {
+          const r = parsed[key];
+          if (typeof r !== "object" || r === null || Array.isArray(r)) continue;
+          const stars = Math.max(0, Math.min(3, Math.floor(Number(r.stars) || 0)));
+          const rawTime = Number(r.bestTime);
+          const bestTime = Number.isFinite(rawTime) && rawTime > 0 ? rawTime : Infinity;
+          clean[key] = { stars, bestTime };
+        }
+        return clean;
       } catch (_e) {
         return {};
       }
     }
 
     _saveCourseRecord(courseId, stars, elapsed) {
+      const safeStars = Math.max(0, Math.min(3, Math.floor(Number(stars) || 0)));
+      const safeElapsed = Number.isFinite(Number(elapsed)) && Number(elapsed) > 0 ? Number(elapsed) : Infinity;
       const prev = this.courseRecords[courseId] || { stars: 0, bestTime: Infinity };
-      const isNewBest = stars > prev.stars || (stars === prev.stars && elapsed < prev.bestTime);
+      const prevStars = Math.max(0, Math.min(3, Math.floor(Number(prev.stars) || 0)));
+      const prevBest = Number.isFinite(Number(prev.bestTime)) && Number(prev.bestTime) > 0 ? Number(prev.bestTime) : Infinity;
+      const isNewBest = safeStars > prevStars || (safeStars === prevStars && safeElapsed < prevBest);
       this.courseRecords[courseId] = {
-        stars: Math.max(prev.stars, stars),
-        bestTime: Math.min(prev.bestTime, elapsed),
+        stars: Math.max(prevStars, safeStars),
+        bestTime: Math.min(prevBest, safeElapsed),
       };
       try {
         window.localStorage.setItem("elemental_clash_course_records_v1", JSON.stringify(this.courseRecords));
@@ -254,6 +271,27 @@
       return EB.ROSTER[idx];
     }
 
+    _isSoloSelect() {
+      return (this.mode === "adventure" && !this.coopPlatformer) || this.mode === "dojo";
+    }
+
+    _cancelAutoLaunch() {
+      if (this._autoLaunchTimer) {
+        clearTimeout(this._autoLaunchTimer);
+        this._autoLaunchTimer = null;
+      }
+    }
+
+    _scheduleAutoLaunch() {
+      this._cancelAutoLaunch();
+      this._autoLaunchTimer = setTimeout(() => {
+        this._autoLaunchTimer = null;
+        if (this.screen === "select" && !this.guideOpen && this.p1Ready && this.p2Ready) {
+          this._startMatch();
+        }
+      }, 260);
+    }
+
     _buildRosterGrids() {
       const build = (container, side) => {
         container.innerHTML = "";
@@ -264,34 +302,44 @@
           btn.className = "char-card" + (ch.secret ? " secret-nova" : "");
           btn.dataset.idx = String(idx);
           btn.innerHTML = `
-            <div class="char-card-portrait-wrap">
-              <div class="char-card-portrait" style="background:${ch.bg}">
-                <canvas width="96" height="96"></canvas>
-              </div>
+            <span class="char-card-portrait-wrap">
+              <span class="char-card-portrait" style="background:${ch.bg}">
+                <canvas width="96" height="96" aria-hidden="true"></canvas>
+              </span>
               <span class="char-card-elem-pip">${ico(ch.icon)}</span>
-            </div>
-            <div class="char-card-name">${ch.name}</div>
-            <div class="char-card-elem">${ch.title}</div>
+            </span>
+            <span class="char-card-name">${ch.name}</span>
+            <span class="char-card-elem">${ch.title}</span>
           `;
           EB.renderPortrait(btn.querySelector("canvas"), ch);
           btn.addEventListener("click", () => {
-            EB.audio.uiMove();
-            const isSoloAdv = this.mode === "adventure" && !this.coopPlatformer;
+            if (this.screen !== "select" || this.guideOpen) return;
+            const isSolo = this._isSoloSelect();
             if (side === 0) {
-              if (isSoloAdv) {
+              if (isSolo) {
                 if (this.p1CharIdx === idx) {
-                  this.p1Ready = !this.p1Ready;
-                } else {
-                  this.p1CharIdx = idx;
-                  this.p1Ready = false;
+                  this.p1Ready = true;
+                  this.p2Ready = true;
+                  EB.audio.uiConfirm();
+                  this._renderSelectUI();
+                  this._scheduleAutoLaunch();
+                  return;
                 }
+                this.p1CharIdx = idx;
+                this.p1Ready = false;
+                this.p2Ready = false;
+                this._cancelAutoLaunch();
+                EB.audio.uiMove();
               } else {
                 this.p1CharIdx = idx;
                 this.p1Ready = true;
+                EB.audio.uiMove();
               }
             } else {
+              if (isSolo) return;
               this.p2CharIdx = idx;
               this.p2Ready = true;
+              EB.audio.uiMove();
             }
             this._renderSelectUI();
           });
@@ -307,28 +355,30 @@
       this.el.courseList.innerHTML = "";
       EB.COURSES.forEach((course, idx) => {
         const rec = this.courseRecords[course.id] || { stars: 0 };
+        const stars = Math.max(0, Math.min(3, Math.floor(Number(rec.stars) || 0)));
         const diffCls = `course-diff-${(course.difficulty || "easy").toLowerCase()}`;
         const starsHtml = [0, 1, 2]
-          .map((s) => ico(s < rec.stars ? "star-full" : "star-empty"))
+          .map((s) => ico(s < stars ? "star-full" : "star-empty"))
           .join("");
         const card = document.createElement("button");
         card.type = "button";
         card.className = "course-card" + (idx === this.courseIdx ? " selected" : "");
         card.innerHTML = `
-          <div class="course-swatch-strip" style="background:linear-gradient(90deg, ${course.skyTop} 0%, ${course.skyMid} 55%, ${course.groundTop} 100%)"></div>
-          <div class="course-card-body">
-            <div class="course-card-top">
+          <span class="course-swatch-strip" style="background:linear-gradient(90deg, ${course.skyTop} 0%, ${course.skyMid} 55%, ${course.groundTop} 100%)"></span>
+          <span class="course-card-body">
+            <span class="course-card-top">
               <span class="course-card-title">${idx + 1}. ${course.name}</span>
               <span class="course-diff ${diffCls}">${course.difficulty || "Easy"}</span>
-            </div>
-            <div class="course-card-highlight">${course.highlight || course.subtitle}</div>
-            <div class="course-card-meta">
+            </span>
+            <span class="course-card-highlight">${course.highlight || course.subtitle}</span>
+            <span class="course-card-meta">
               <span class="course-meta-coins">${ico("coin")} ${course.coins.length} Spirit Coins</span>
-              <span class="course-stars" aria-label="${rec.stars} of 3 stars">${starsHtml}</span>
-            </div>
-          </div>
+              <span class="course-stars" aria-label="${String(stars)} of 3 stars">${starsHtml}</span>
+            </span>
+          </span>
         `;
         card.addEventListener("click", () => {
+          if (this.screen !== "select" || this.guideOpen) return;
           this.courseIdx = idx;
           EB.audio.uiMove();
           this._renderSelectUI();
@@ -350,7 +400,7 @@
     _triggerNovaEasterEgg() {
       let enabledNow = false;
       if (this.screen === "select") {
-        if (this.p1Ready && !this.p2Ready && !(this.mode === "adventure" && !this.coopPlatformer)) {
+        if (this.p1Ready && !this.p2Ready && !this._isSoloSelect()) {
           // P1 already locked in (e.g., Kenji!) -> unlock Nova for P2 (Red vs. Blue Flame Duel!)
           this.p2Nova = !this.p2Nova;
           enabledNow = this.p2Nova;
@@ -402,8 +452,22 @@
     _attachEvents() {
       window.addEventListener("resize", () => this.renderer._resize());
 
+      // Ensure no clicked button retains DOM focus into gameplay (prevents P2 Enter / Space collisions)
+      document.addEventListener("click", (e) => {
+        const b = e.target && e.target.closest && e.target.closest("button");
+        if (b) b.blur();
+      });
+
+      if (this.el.hudP1Side) {
+        this.el.hudP1Side.addEventListener("animationend", () => this.el.hudP1Side.classList.remove("hud-hit"));
+      }
+      if (this.el.hudP2Side) {
+        this.el.hudP2Side.addEventListener("animationend", () => this.el.hudP2Side.classList.remove("hud-hit"));
+      }
+
       window.addEventListener("keydown", (e) => {
-        if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(e.code)) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Enter", "NumpadEnter"].includes(e.code)) {
           e.preventDefault();
         }
         const firstPress = !this.keysDown.has(e.code);
@@ -433,6 +497,21 @@
       window.addEventListener("blur", () => {
         this.keysDown.clear();
         this.latchedPresses.clear();
+        this.secretBuffer = "";
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          this.keysDown.clear();
+          this.latchedPresses.clear();
+          this.secretBuffer = "";
+          if (this.screen === "playing") this._pauseGame();
+        }
+      });
+
+      window.addEventListener("contextmenu", () => {
+        this.keysDown.clear();
+        this.latchedPresses.clear();
       });
 
       // Title mode clicks + gentle hover selection sync
@@ -444,6 +523,7 @@
           }
         });
         btn.addEventListener("click", () => {
+          if (this.screen !== "title" || this.guideOpen) return;
           this.titleIdx = idx;
           this.mode = this.modeList[idx];
           EB.audio.uiConfirm();
@@ -452,9 +532,13 @@
       });
 
       // Title & Guide & Sound buttons
-      this.el.btnTitleGuide.addEventListener("click", () => this._openGuide());
+      this.el.btnTitleGuide.addEventListener("click", () => {
+        if (this.screen === "title" && !this.guideOpen) this._openGuide();
+      });
       this.el.btnTitleSound.addEventListener("click", () => this._toggleSound());
-      this.el.btnSelectGuide.addEventListener("click", () => this._openGuide());
+      this.el.btnSelectGuide.addEventListener("click", () => {
+        if (this.screen === "select" && !this.guideOpen) this._openGuide();
+      });
       this.el.btnGuideClose.addEventListener("click", () => this._closeGuide());
       this.el.screenGuide.addEventListener("click", (e) => {
         if (e.target === this.el.screenGuide) this._closeGuide();
@@ -462,6 +546,7 @@
 
       // Character select buttons
       this.el.btnSelectBack.addEventListener("click", () => {
+        if (this.screen !== "select" || this.guideOpen) return;
         EB.audio.uiBack();
         this._goToScreen("title");
       });
@@ -469,70 +554,97 @@
       this.el.btnMute.addEventListener("click", () => this._toggleSound());
       this.el.btnPlatMute.addEventListener("click", () => this._toggleSound());
       this.el.btnPause.addEventListener("click", () => {
-        if (this.screen === "playing") this._pauseGame();
+        if (this.screen === "playing" && !this.guideOpen) this._pauseGame();
       });
       this.el.btnPlatPause.addEventListener("click", () => {
-        if (this.screen === "playing") this._pauseGame();
+        if (this.screen === "playing" && !this.guideOpen) this._pauseGame();
       });
 
       // Ready status pills let mouse players toggle lock/unlock effortlessly
       this.el.p1Status.addEventListener("click", () => {
+        if (this.screen !== "select" || this.guideOpen) return;
+        const isSolo = this._isSoloSelect();
         this.p1Ready = !this.p1Ready;
+        if (isSolo) this.p2Ready = this.p1Ready;
         if (this.p1Ready) EB.audio.uiConfirm();
         else EB.audio.uiBack();
         this._renderSelectUI();
+        if (this.p1Ready && this.p2Ready) this._scheduleAutoLaunch();
+        else this._cancelAutoLaunch();
       });
       this.el.p2Status.addEventListener("click", () => {
+        if (this.screen !== "select" || this.guideOpen || this._isSoloSelect()) return;
         this.p2Ready = !this.p2Ready;
         if (this.p2Ready) EB.audio.uiConfirm();
         else EB.audio.uiBack();
         this._renderSelectUI();
+        if (this.p1Ready && this.p2Ready) this._scheduleAutoLaunch();
+        else this._cancelAutoLaunch();
       });
 
-      this.el.btnArenaPrev.addEventListener("click", () => this._cycleArena(-1));
-      this.el.btnArenaNext.addEventListener("click", () => this._cycleArena(1));
-      this.el.optArena.addEventListener("click", () => this._cycleArena(1));
-      this.el.optAi.addEventListener("click", () => this._cycleAiOption());
-      this.el.optAim.addEventListener("click", () => this._toggleAim());
-      this.el.optChi.addEventListener("click", () => this._toggleChi());
-      this.el.btnStartMatch.addEventListener("click", () => this._startMatch());
+      this.el.btnArenaPrev.addEventListener("click", () => {
+        if (this.screen === "select" && !this.guideOpen) this._cycleArena(-1);
+      });
+      this.el.btnArenaNext.addEventListener("click", () => {
+        if (this.screen === "select" && !this.guideOpen) this._cycleArena(1);
+      });
+      this.el.optArena.addEventListener("click", () => {
+        if (this.screen === "select" && !this.guideOpen) this._cycleArena(1);
+      });
+      this.el.optAi.addEventListener("click", () => {
+        if (this.screen === "select" && !this.guideOpen) this._cycleAiOption();
+      });
+      this.el.optAim.addEventListener("click", () => {
+        if (this.screen === "select" && !this.guideOpen) this._toggleAim();
+      });
+      this.el.optChi.addEventListener("click", () => {
+        if (this.screen === "select" && !this.guideOpen) this._toggleChi();
+      });
+      this.el.btnStartMatch.addEventListener("click", () => {
+        if (this.screen === "select" && !this.guideOpen) this._startMatch();
+      });
 
       // Adaptive Training Dojo quick toolbar buttons
       if (this.el.btnDojoDrills) {
         this.el.btnDojoDrills.addEventListener("click", () => {
-          this._toggleDojoDrills();
-          this.el.btnDojoDrills.blur();
+          if (this.mode === "dojo" && this.screen === "playing" && !this.guideOpen) {
+            this._toggleDojoDrills();
+          }
         });
       }
       if (this.el.btnDojoHp) {
         this.el.btnDojoHp.addEventListener("click", () => {
-          this._toggleDojoLowHp();
-          this.el.btnDojoHp.blur();
+          if (this.mode === "dojo" && this.screen === "playing" && !this.guideOpen) {
+            this._toggleDojoLowHp();
+          }
         });
       }
       if (this.el.btnDojoReset) {
         this.el.btnDojoReset.addEventListener("click", () => {
-          if (this.mode === "dojo" && this.screen === "playing") {
+          if (this.mode === "dojo" && this.screen === "playing" && !this.guideOpen) {
             EB.audio.uiConfirm();
             this._startDojoSession(this.dojoFighterSlot);
           }
-          this.el.btnDojoReset.blur();
         });
       }
 
       // Pause & Victory modal buttons
       this.el.pauseButtons.forEach((btn, idx) => {
         btn.addEventListener("mouseenter", () => {
+          if (this.screen !== "paused" || this.guideOpen) return;
           this.modalIdx = idx;
           this._renderModalSelection(this.el.pauseButtons);
         });
         btn.addEventListener("click", () => {
+          if (this.screen !== "paused" || this.guideOpen) return;
+          EB.audio.uiConfirm();
           this.modalIdx = idx;
           this._execPauseAction(btn.dataset.action);
         });
       });
       this.el.victoryButtons.forEach((btn) => {
         btn.addEventListener("mouseenter", () => {
+          if (this.screen !== "victory" || this.guideOpen) return;
           const visible = this._visibleVictoryButtons();
           const vIdx = visible.indexOf(btn);
           if (vIdx >= 0) {
@@ -541,6 +653,8 @@
           }
         });
         btn.addEventListener("click", () => {
+          if (this.screen !== "victory" || this.guideOpen) return;
+          EB.audio.uiConfirm();
           this._execVictoryAction(btn.dataset.action);
         });
       });
@@ -593,6 +707,7 @@
         this.coopPlatformer = !this.coopPlatformer;
         this.p1Ready = false;
         this.p2Ready = false;
+        this._cancelAutoLaunch();
       } else if (this.mode === "sandbox") {
         this.sandboxUseAI = !this.sandboxUseAI;
       } else {
@@ -626,7 +741,7 @@
       }
 
       if (this.guideOpen) {
-        if (code === "Escape" || code === "KeyG" || code === "Space" || code === "Enter") {
+        if (code === "Escape" || code === "KeyG" || code === "Space" || code === "Enter" || code === "NumpadEnter") {
           this._closeGuide();
         }
         return;
@@ -646,7 +761,7 @@
           this.titleIdx = (this.titleIdx + 1) % this.modeList.length;
           EB.audio.uiMove();
           this._renderTitleSelection();
-        } else if (code === "Space" || code === "Enter") {
+        } else if (code === "Space" || code === "Enter" || code === "NumpadEnter") {
           this.mode = this.modeList[this.titleIdx];
           EB.audio.uiConfirm();
           this._openCharacterSelect();
@@ -660,7 +775,7 @@
           this._goToScreen("title");
           return;
         }
-        if (code === "KeyQ") {
+        if (code === "KeyQ" && this.mode !== "dojo") {
           this._cycleArena(1);
           return;
         }
@@ -677,11 +792,11 @@
           return;
         }
 
-        const isSoloAdventure = this.mode === "adventure" && !this.coopPlatformer;
         const isSoloDojo = this.mode === "dojo";
-        const isSoloSelect = isSoloAdventure || isSoloDojo;
+        const isSoloSelect = this._isSoloSelect();
         const p2IsBot = this._isP2Bot();
         const len = EB.ROSTER.length;
+        const wasBothReady = this.p1Ready && this.p2Ready;
 
         if (isSoloDojo && code === "Digit9") {
           this.p1CharIdx = 1;
@@ -705,7 +820,7 @@
               this.p1CharIdx = (this.p1CharIdx + 4) % len;
               EB.audio.uiMove();
             }
-          } else if (code === "Space" || code === "KeyF" || (isSoloSelect && code === "Enter")) {
+          } else if (code === "Space" || code === "KeyF" || (isSoloSelect && (code === "Enter" || code === "NumpadEnter"))) {
             this.p1Ready = true;
             if (isSoloSelect) this.p2Ready = true;
             EB.audio.uiConfirm();
@@ -718,7 +833,7 @@
           } else if (code === "KeyD") {
             this.p2CharIdx = (this.p2CharIdx + 1) % len;
             EB.audio.uiMove();
-          } else if (code === "KeyW") {
+          } else if (code === "KeyW" || code === "KeyS") {
             if (len > 4) {
               this.p2CharIdx = (this.p2CharIdx + 4) % len;
               EB.audio.uiMove();
@@ -726,12 +841,13 @@
           } else if (code === "Space" || code === "KeyF") {
             this.p2Ready = true;
             EB.audio.uiConfirm();
-          } else if (code === "KeyS" || code === "Backspace") {
+          } else if (code === "Backspace") {
             this.p1Ready = false;
             EB.audio.uiBack();
           }
         } else if (code === "KeyS" || code === "Backspace") {
           this.p1Ready = false;
+          if (isSoloSelect) this.p2Ready = false;
           EB.audio.uiBack();
         }
 
@@ -748,24 +864,22 @@
               this.p2CharIdx = (this.p2CharIdx + 4) % len;
               EB.audio.uiMove();
             }
-          } else if (code === "Enter" || code === "ShiftRight" || code === "Numpad0") {
+          } else if (code === "Enter" || code === "NumpadEnter" || code === "ShiftRight" || code === "Numpad0") {
             this.p2Ready = true;
             EB.audio.uiConfirm();
           }
-        } else if (code === "ArrowDown") {
+        } else if (!isSoloSelect && code === "ArrowDown") {
           this.p2Ready = false;
           EB.audio.uiBack();
         }
 
         this._renderSelectUI();
 
-        // Auto-launch once both fighters are locked in!
-        if (this.p1Ready && this.p2Ready) {
-          setTimeout(() => {
-            if (this.screen === "select" && this.p1Ready && this.p2Ready) {
-              this._startMatch();
-            }
-          }, 260);
+        // Auto-launch once both fighters newly lock in!
+        if (!wasBothReady && this.p1Ready && this.p2Ready) {
+          this._scheduleAutoLaunch();
+        } else if (!(this.p1Ready && this.p2Ready)) {
+          this._cancelAutoLaunch();
         }
         return;
       }
@@ -829,6 +943,8 @@
     }
 
     _handleModalKeys(code, buttons, execFn) {
+      if (!buttons || !buttons.length) return;
+      this.modalIdx = Math.max(0, Math.min(buttons.length - 1, this.modalIdx));
       if (code === "KeyW" || code === "ArrowUp") {
         this.modalIdx = (this.modalIdx + buttons.length - 1) % buttons.length;
         EB.audio.uiMove();
@@ -837,7 +953,7 @@
         this.modalIdx = (this.modalIdx + 1) % buttons.length;
         EB.audio.uiMove();
         this._renderModalSelection(buttons);
-      } else if (code === "Space" || code === "Enter") {
+      } else if (code === "Space" || code === "Enter" || code === "NumpadEnter") {
         EB.audio.uiConfirm();
         execFn(buttons[this.modalIdx].dataset.action);
       }
@@ -848,6 +964,13 @@
     }
 
     _goToScreen(name) {
+      this._cancelAutoLaunch();
+      this.secretBuffer = "";
+      this.acc = 0;
+      if (name === "playing" && this.guideOpen) {
+        this.guideOpen = false;
+        this.el.screenGuide.classList.add("hidden");
+      }
       this.screen = name;
       this.latchedPresses.clear();
       this.el.screenTitle.classList.toggle("hidden", name !== "title");
@@ -873,13 +996,16 @@
 
     _renderTitleSelection() {
       this.el.titleModes.forEach((card, idx) => {
-        card.classList.toggle("selected", idx === this.titleIdx);
+        const selected = idx === this.titleIdx;
+        card.classList.toggle("selected", selected);
+        card.setAttribute("aria-selected", String(selected));
       });
     }
 
     _openCharacterSelect() {
       this.p1Ready = false;
       this.p2Ready = false;
+      this._buildRosterGrids();
       this._goToScreen("select");
       this._renderSelectUI();
     }
@@ -903,6 +1029,8 @@
       this.el.selectVsBadge.textContent = isAdv ? "CO-OP" : "VS";
       this.el.selectVsBadge.classList.toggle("coop-badge", isAdv);
       this.el.optArenaLabel.innerHTML = isAdv ? `Course <kbd>Q</kbd>` : `Arena <kbd>Q</kbd>`;
+      if (this.el.btnArenaPrev) this.el.btnArenaPrev.setAttribute("aria-label", isAdv ? "Previous Course" : "Previous Arena");
+      if (this.el.btnArenaNext) this.el.btnArenaNext.setAttribute("aria-label", isAdv ? "Next Course" : "Next Arena");
 
       if (this.mode === "1v1") {
         this.el.selectModeTitle.textContent = "1v1 Duel — Choose Your Fighters";
@@ -946,7 +1074,9 @@
 
       // Dynamic context-aware picker key hints
       this.el.p1PickerKeys.innerHTML = this.p1Ready
-        ? `Locked In! · Press <kbd>S</kbd> or <kbd>Backspace</kbd> to change`
+        ? (p2IsBot && !this.p2Ready
+            ? `Locked In! · Press <kbd>Backspace</kbd> to change`
+            : `Locked In! · Press <kbd>S</kbd> or <kbd>Backspace</kbd> to change`)
         : isSoloLayout
           ? `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or Arrows Pick · <kbd>Space</kbd> / <kbd>Enter</kbd> Start`
           : `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Pick · <kbd>Space</kbd> Lock In`;
@@ -1073,13 +1203,18 @@
         : c1 && c1.id === "air"
           ? `<kbd>S</kbd> Shield / Meditate`
           : `<kbd>S</kbd> ${c1 ? c1.altName : "Shield"}`;
-      this.el.ctrlP1Bend.innerHTML = isAdv && !this.coopPlatformer
-        ? `<kbd>Space</kbd> Attack · Arrows also work`
-        : `<kbd>Space</kbd> Tap / Hold Attack`;
+      this.el.ctrlP1Bend.innerHTML =
+        (isAdv && !this.coopPlatformer) || this.mode === "dojo"
+          ? `<kbd>Space</kbd> Attack · Arrows also work`
+          : `<kbd>Space</kbd> Tap / Hold Attack`;
 
       if (c2) {
         this.el.ctrlP2Jump.innerHTML = p2Jet ? `<kbd>↑</kbd> ${jetLabel}` : `<kbd>↑</kbd> Jump`;
-        this.el.ctrlP2Alt.innerHTML = c2.altIsAttack ? `<kbd>↓</kbd> ${c2.altName}` : `<kbd>↓</kbd> ${c2.altName}`;
+        this.el.ctrlP2Alt.innerHTML = c2.altIsAttack
+          ? `<kbd>↓</kbd> ${c2.altName}`
+          : c2.id === "air"
+            ? `<kbd>↓</kbd> Shield / Meditate`
+            : `<kbd>↓</kbd> ${c2.altName}`;
         this.el.ctrlP2Bend.innerHTML = `<kbd>Enter</kbd> Tap / Hold Attack`;
       }
     }
@@ -1141,10 +1276,16 @@
       if (this.el.dojoChecklistCard) {
         this.el.dojoChecklistCard.style.borderLeftColor = ch.color;
       }
-      this.el.dojoCardTitle.textContent = `${ch.name.toUpperCase()} · DOJO DRILLS`;
-      this.el.dojoCardSub.textContent = st.subtitle || "";
-      this.el.dojoProgressPill.textContent = `${st.doneCount} / ${st.total}`;
-      this.el.dojoProgressPill.classList.toggle("mastered", st.doneCount >= st.total);
+      if (this.el.dojoCardTitle) {
+        this.el.dojoCardTitle.textContent = `${ch.name.toUpperCase()} · DOJO DRILLS`;
+      }
+      if (this.el.dojoCardSub) {
+        this.el.dojoCardSub.textContent = st.subtitle || "";
+      }
+      if (this.el.dojoProgressPill) {
+        this.el.dojoProgressPill.textContent = `${st.doneCount} / ${st.total}`;
+        this.el.dojoProgressPill.classList.toggle("mastered", st.doneCount >= st.total);
+      }
       this.el.dojoDrillList.innerHTML = st.items
         .map(
           (item) => `
@@ -1174,6 +1315,7 @@
 
     _switchDojoFighter(slot) {
       if (this.mode !== "dojo" || !this.dojo) return;
+      const prevNova = this.p1Nova;
       this.dojoFighterSlot = Math.max(0, Math.min(8, slot));
       if (this.dojoFighterSlot < 8) {
         this.p1CharIdx = this.dojoFighterSlot;
@@ -1182,6 +1324,7 @@
         this.p1CharIdx = 1;
         this.p1Nova = true;
       }
+      if (prevNova !== this.p1Nova) this._buildRosterGrids();
       EB.audio.uiConfirm();
       this._startDojoSession(this.dojoFighterSlot);
     }
@@ -1205,6 +1348,7 @@
     _toggleDojoLowHp() {
       if (this.mode !== "dojo" || !this.dojo || !this.fighters[0]) return;
       this.dojo.toggleLowHp(this.fighters[0], this.world);
+      this._prevHudHp[0] = this.fighters[0].hp;
       EB.audio.uiMove();
       this._renderDojoChecklist(this.dojo.getChecklistState());
     }
@@ -1227,6 +1371,7 @@
 
       const f1 = new EB.Fighter(0, c1, dojoArena.spawnP1);
       const f2 = new EB.Fighter(1, c2, dojoArena.spawnP2);
+      f1.bendCooldown = 0.2;
       this.fighters = [f1, f2];
       this.dojo.setup(c1, this.world, f1, f2);
 
@@ -1235,21 +1380,24 @@
       this.timeScale = 1;
       this.roundPhase = "fight";
       this.phaseTimer = 0;
+      this._hudCache = {};
       this._prevHudHp = [f1.hp, f2.hp];
       this._prevLightningCount = 0;
       this._prevLavaStats = 0;
+      if (this.el.hudP1Side) this.el.hudP1Side.classList.remove("hud-hit");
+      if (this.el.hudP2Side) this.el.hudP2Side.classList.remove("hud-hit");
 
       // Setup HUD cleanly for Dojo (P1 + Adaptive Sparring Dummy)
       this.el.hudP1Side.style.setProperty("--char-color", c1.color);
       this.el.hudP2Side.style.setProperty("--char-color", c2.color);
-      this.el.hudP1Avatar.innerHTML = `<canvas width="96" height="96"></canvas>`;
+      this.el.hudP1Avatar.innerHTML = `<canvas width="96" height="96" aria-hidden="true"></canvas>`;
       this.el.hudP1Avatar.style.background = c1.bg;
       EB.renderPortrait(this.el.hudP1Avatar.querySelector("canvas"), c1);
       this.el.hudP1Name.textContent = c1.name;
       const p1AltIcon = c1.id === "bluefire" ? "lightning" : c1.id === "fire" ? "fire" : "shield";
       this.el.hudP1Alt.innerHTML = `${ico(p1AltIcon)} S: ${c1.altName}`;
 
-      this.el.hudP2Avatar.innerHTML = `<canvas width="96" height="96"></canvas>`;
+      this.el.hudP2Avatar.innerHTML = `<canvas width="96" height="96" aria-hidden="true"></canvas>`;
       this.el.hudP2Avatar.style.background = c2.bg;
       EB.renderPortrait(this.el.hudP2Avatar.querySelector("canvas"), c2);
       this.el.hudP2Name.textContent = c2.name;
@@ -1262,7 +1410,6 @@
       this.el.hudP2ChiRow.classList.toggle("hidden", !this.useChi);
 
       this._goToScreen("playing");
-      this._renderDojoChecklist(this.dojo.getChecklistState());
       this._updateHud();
       this._showBanner(`${c1.name.toUpperCase()} DOJO`, this.dojo.config.subtitle, 1.45);
       EB.audio.roundStart();
@@ -1284,7 +1431,8 @@
       this.arenaWorld.resetStats();
       this.world = this.arenaWorld;
       this.renderer.clearCelebration();
-      this.ai.setLevel(EB.AI_LEVELS[this.aiLevelIdx]);
+      const effectiveAiLevel = this.mode === "sandbox" ? EB.AI_LEVELS[0] : EB.AI_LEVELS[this.aiLevelIdx];
+      this.ai.setLevel(effectiveAiLevel);
       this.ai.reset();
 
       const c1 = this._getFighterConfig(0, this.p1CharIdx);
@@ -1297,29 +1445,32 @@
       this.roundNum = 1;
       this.wins = [0, 0];
       this.timeScale = 1;
+      this._hudCache = {};
       this._prevHudHp = [this.fighters[0].hp, this.fighters[1].hp];
       this._prevLightningCount = 0;
       this._prevLavaStats = 0;
+      if (this.el.hudP1Side) this.el.hudP1Side.classList.remove("hud-hit");
+      if (this.el.hudP2Side) this.el.hudP2Side.classList.remove("hud-hit");
 
       // Setup static HUD elements with live character portraits & elemental accent edges!
       this.el.hudP1Side.style.setProperty("--char-color", c1.color);
       this.el.hudP2Side.style.setProperty("--char-color", c2.color);
 
-      this.el.hudP1Avatar.innerHTML = `<canvas width="96" height="96"></canvas>`;
+      this.el.hudP1Avatar.innerHTML = `<canvas width="96" height="96" aria-hidden="true"></canvas>`;
       this.el.hudP1Avatar.style.background = c1.bg;
       EB.renderPortrait(this.el.hudP1Avatar.querySelector("canvas"), c1);
       this.el.hudP1Name.textContent = c1.name;
       const p1AltIcon = c1.id === "bluefire" ? "lightning" : c1.id === "fire" ? "fire" : "shield";
       this.el.hudP1Alt.innerHTML = `${ico(p1AltIcon)} S: ${c1.altName}`;
 
-      this.el.hudP2Avatar.innerHTML = `<canvas width="96" height="96"></canvas>`;
+      this.el.hudP2Avatar.innerHTML = `<canvas width="96" height="96" aria-hidden="true"></canvas>`;
       this.el.hudP2Avatar.style.background = c2.bg;
       EB.renderPortrait(this.el.hudP2Avatar.querySelector("canvas"), c2);
       this.el.hudP2Name.textContent = c2.name;
       this.el.hudP2Tag.textContent = this._isP2Bot() ? "AI" : "P2";
       const p2AltIcon = c2.id === "bluefire" ? "lightning" : c2.id === "fire" ? "fire" : "shield";
       this.el.hudP2Alt.innerHTML = this._isP2Bot()
-        ? `${ico("mode-ai")} ${EB.AI_LEVELS[this.aiLevelIdx].label}`
+        ? `${ico("mode-ai")} ${effectiveAiLevel.label}`
         : `${ico(p2AltIcon)} ↓: ${c2.altName}`;
 
       this.el.controlsP2Group.classList.toggle("hidden", this._isP2Bot());
@@ -1328,14 +1479,14 @@
       this.el.hudP2ChiRow.classList.toggle("hidden", !this.useChi);
 
       this._goToScreen("playing");
-      this._startRound();
+      this._startRound(true);
     }
 
     _startPlatformerCourse() {
       const course = EB.COURSES[this.courseIdx];
-      this.platformerWorld = new EB.PlatformerWorld(course);
-      this.world = this.platformerWorld;
+      this.world = new EB.PlatformerWorld(course);
       this.renderer.clearCelebration();
+      this._hudCache = {};
 
       const c1 = this._getFighterConfig(0, this.p1CharIdx);
       const c2 = this._getFighterConfig(1, this.p2CharIdx);
@@ -1376,14 +1527,16 @@
       EB.audio.roundStart();
     }
 
-    _startRound() {
+    _startRound(initial = false) {
       const arena = this._getActiveArena();
-      this.world.reset(arena);
-      this.fighters[0].resetForRound(arena.spawnP1);
-      this.fighters[1].resetForRound(arena.spawnP2);
+      if (!initial) {
+        this.world.reset(arena);
+        this.fighters[0].resetForRound(arena.spawnP1);
+        this.fighters[1].resetForRound(arena.spawnP2);
+        this.ai.reset();
+      }
       this._prevHudHp = [this.fighters[0].hp, this.fighters[1].hp];
       this._prevLightningCount = 0;
-      this.ai.reset();
       this.timeScale = 1;
 
       this._updateHud();
@@ -1442,6 +1595,7 @@
       } else if (action === "guide") {
         this._openGuide();
       } else if (action === "select") {
+        this._setupAttractBackground();
         this._openCharacterSelect();
       } else if (action === "title") {
         this._setupAttractBackground();
@@ -1456,6 +1610,7 @@
         this.courseIdx = (this.courseIdx + 1) % EB.COURSES.length;
         this._startMatch();
       } else if (action === "select") {
+        this._setupAttractBackground();
         this._openCharacterSelect();
       } else if (action === "title") {
         this._setupAttractBackground();
@@ -1487,7 +1642,9 @@
     }
 
     _stepSimulation(dt) {
-      this.renderer.updateEffects(dt);
+      if (this.screen !== "paused") {
+        this.renderer.updateEffects(dt);
+      }
 
       if (this.screen === "title" || this.screen === "select") {
         // Gentle idle arena animation behind menus
@@ -1548,7 +1705,8 @@
             this.timeScale = 0.65;
             const stars = this.world.getStars();
             this._isNewCourseRecord = this._saveCourseRecord(this.world.course.id, stars, this.world.elapsed);
-            this.renderer.spawnCelebration(this.world.course.goalX, this.world.course.goalY - 120, f1.config.color);
+            const fin = this.world.finishFighter || f1;
+            this.renderer.spawnCelebration(this.world.course.goalX, this.world.course.goalY - 120, fin.config.color);
             const starsHtml = [0, 1, 2].map((s) => ico(s < stars ? "star-full" : "star-empty")).join("");
             this._showBanner(
               "COURSE CLEAR!",
@@ -1620,6 +1778,7 @@
         const opts = {
           autoAim: this.autoAim,
           sandbox: this.mode === "sandbox",
+          dojo: isDojo,
           allowWaterJet: this.mode === "sandbox",
           useChi: this.useChi,
           fighters: this.fighters,
@@ -1628,16 +1787,19 @@
         f1.update(scaledDt, in1, f2, this.world, opts);
         f2.update(scaledDt, in2, f1, this.world, opts);
 
-        // Gentle fighter-to-fighter body push apart so they don't overlap awkwardly
+        // Gentle fighter-to-fighter body push apart so they don't overlap awkwardly (clamped inside arena walls)
         const dx = f2.x - f1.x;
         const dy = Math.abs(f2.y - f1.y);
         if (Math.abs(dx) < 44 && dy < 44) {
           const push = (44 - Math.abs(dx)) * 0.5;
           const dir = dx >= 0 ? 1 : -1;
-          f1.x -= dir * push;
-          f2.x += dir * push;
+          f1.x = Math.max(W.WALL_LEFT + f1.radius, Math.min(W.WALL_RIGHT - f1.radius, f1.x - dir * push));
+          f2.x = Math.max(W.WALL_LEFT + f2.radius, Math.min(W.WALL_RIGHT - f2.radius, f2.x + dir * push));
         }
 
+        if (isDojo && this.dojo.observeBeforeStep) {
+          this.dojo.observeBeforeStep(this.world, f1, f2);
+        }
         this.world.step(scaledDt, this.fighters);
         if (isDojo) {
           this.dojo.step(scaledDt, this.world, f1, f2);
@@ -1659,15 +1821,20 @@
           this.roundPhase = "ko";
           this.phaseTimer = 1.65;
           this.timeScale = 0.42;
-          const winner = f1.hp >= f2.hp ? 0 : 1;
-          this.winnerIdx = winner;
-          this.wins[winner]++;
-          const winFighter = this.fighters[winner];
           if (this.renderer.addShake) this.renderer.addShake(5.5);
-          this.renderer.spawnCelebration(winFighter.x, winFighter.y - 45, winFighter.config.color);
-          EB.audio.roundWin();
-          const winLabel = winner === 0 ? "PLAYER 1" : this._isP2Bot() ? "AI RIVAL" : "PLAYER 2";
-          this._showBanner("ROUND CLEAR!", `${winLabel} (${winFighter.config.name}) takes Round ${this.roundNum}!`, 1.65);
+          if (f1.hp <= 0 && f2.hp <= 0) {
+            this.renderer.spawnCelebration((f1.x + f2.x) * 0.5, Math.min(f1.y, f2.y) - 45, "#ffd55c");
+            EB.audio.roundWin();
+            this._showBanner("DOUBLE KO!", `Round ${this.roundNum} ends in a draw — rematch!`, 1.65);
+          } else {
+            const winner = f1.hp > f2.hp ? 0 : 1;
+            this.wins[winner]++;
+            const winFighter = this.fighters[winner];
+            this.renderer.spawnCelebration(winFighter.x, winFighter.y - 45, winFighter.config.color);
+            EB.audio.roundWin();
+            const winLabel = winner === 0 ? "PLAYER 1" : this._isP2Bot() ? "AI RIVAL" : "PLAYER 2";
+            this._showBanner("ROUND CLEAR!", `${winLabel} (${winFighter.config.name}) takes Round ${this.roundNum}!`, 1.65);
+          }
         }
 
         this._updateHud();
@@ -1677,6 +1844,10 @@
       if (this.roundPhase === "ko") {
         this.latchedPresses.clear();
         this.phaseTimer -= dt;
+        // Keep fighters protected from post-KO hits while visuals drift in slow-mo
+        for (const f of this.fighters) {
+          f.iFrames = Math.max(f.iFrames, 0.2);
+        }
         this.world.step(scaledDt, this.fighters);
         if (this.phaseTimer <= 0) {
           this.timeScale = 1;
@@ -1691,6 +1862,25 @@
       }
     }
 
+    _formatTime(elapsed) {
+      const tenths = Math.round(Math.max(0, elapsed) * 10);
+      const mins = Math.floor(tenths / 600);
+      const secs = ((tenths % 600) / 10).toFixed(1).padStart(4, "0");
+      return `${String(mins).padStart(2, "0")}:${secs}`;
+    }
+
+    _setHtmlIfChanged(key, el, html) {
+      if (!el || this._hudCache[key] === html) return;
+      this._hudCache[key] = html;
+      el.innerHTML = html;
+    }
+
+    _setTextIfChanged(key, el, text) {
+      if (!el || this._hudCache[key] === text) return;
+      this._hudCache[key] = text;
+      el.textContent = text;
+    }
+
     _updateHud() {
       if (this.mode === "adventure" && this.world && this.world.isPlatformer) {
         const w = this.world;
@@ -1698,11 +1888,9 @@
         for (let i = 0; i < w.maxHearts; i++) {
           heartsHtml += ico(i < w.hearts ? "heart-full" : "heart-empty");
         }
-        this.el.platHearts.innerHTML = heartsHtml;
-        this.el.platCoins.innerHTML = `${ico("coin")}<span>${w.coinsCollected} / ${w.totalCoins}</span>`;
-        const mins = Math.floor(w.elapsed / 60);
-        const secs = (w.elapsed % 60).toFixed(1).padStart(4, "0");
-        this.el.platTimer.innerHTML = `${ico("clock")}<span>${String(mins).padStart(2, "0")}:${secs}</span>`;
+        this._setHtmlIfChanged("platHearts", this.el.platHearts, heartsHtml);
+        this._setHtmlIfChanged("platCoins", this.el.platCoins, `${ico("coin")}<span>${w.coinsCollected} / ${w.totalCoins}</span>`);
+        this._setHtmlIfChanged("platTimer", this.el.platTimer, `${ico("clock")}<span>${this._formatTime(w.elapsed)}</span>`);
         const pct = (w.getProgressPct(this.fighters) * 100).toFixed(1);
         this.el.platProgressFill.style.width = `${pct}%`;
         this.el.platProgressPip.style.left = `${pct}%`;
@@ -1735,8 +1923,8 @@
       this.el.hudP2Hp.style.width = `${hp2Pct}%`;
       this.el.hudP1HpLag.style.width = `${Math.max(hp1Pct, (f1.displayHp / maxHp1) * 100)}%`;
       this.el.hudP2HpLag.style.width = `${Math.max(hp2Pct, (f2.displayHp / maxHp2) * 100)}%`;
-      this.el.hudP1HpNum.textContent = `${Math.ceil(f1.hp)} / ${maxHp1}`;
-      this.el.hudP2HpNum.textContent = `${Math.ceil(f2.hp)} / ${maxHp2}`;
+      this._setTextIfChanged("hudP1HpNum", this.el.hudP1HpNum, `${Math.ceil(f1.hp)} / ${maxHp1}`);
+      this._setTextIfChanged("hudP2HpNum", this.el.hudP2HpNum, `${Math.ceil(f2.hp)} / ${maxHp2}`);
       this.el.hudP1HpTrack.classList.toggle("hp-low", hp1Pct > 0 && hp1Pct <= 25);
       this.el.hudP2HpTrack.classList.toggle("hp-low", hp2Pct > 0 && hp2Pct <= 25);
 
@@ -1757,10 +1945,13 @@
         return out;
       };
       const noStars = this.mode === "sandbox" || this.mode === "dojo";
-      this.el.hudP1Stars.innerHTML = noStars ? "" : starsHtml(this.wins[0]);
-      this.el.hudP2Stars.innerHTML = noStars ? "" : starsHtml(this.wins[1]);
-      this.el.hudRoundLabel.textContent =
-        this.mode === "sandbox" ? "SANDBOX" : this.mode === "dojo" ? "DOJO" : `ROUND ${this.roundNum}`;
+      this._setHtmlIfChanged("hudP1Stars", this.el.hudP1Stars, noStars ? "" : starsHtml(this.wins[0]));
+      this._setHtmlIfChanged("hudP2Stars", this.el.hudP2Stars, noStars ? "" : starsHtml(this.wins[1]));
+      this._setTextIfChanged(
+        "hudRoundLabel",
+        this.el.hudRoundLabel,
+        this.mode === "sandbox" ? "SANDBOX" : this.mode === "dojo" ? "DOJO" : `ROUND ${this.roundNum}`
+      );
 
       const fmtBadge = (f) => {
         if (f.limbLockTimer > 0) return { html: `${ico("chi-blocked")} LIMB LOCK`, color: "#a82452" };
@@ -1771,7 +1962,7 @@
         if (f.riposteTimer > 0) return { html: `${ico("fan")} RIPOSTE READY`, color: "#9c7108" };
         if (f.cleaveBuffTimer > 0) return { html: `${ico("boomerang")} CLEAVE READY`, color: "#2b6eb5" };
         if (f.waterHealing) return { html: `${ico("water")} HEALING`, color: "#158ca3" };
-        if (f.config.id === "bluefire" && f.hp < f.maxHp * T.NOVA_UNHINGED_RATIO) {
+        if (f.config.id === "bluefire" && f.hp > 0 && f.hp < f.maxHp * T.NOVA_UNHINGED_RATIO) {
           return { html: `${ico("bluefire")} UNHINGED`, color: "#1463c9" };
         }
         if (f.isSkyTrance && f.isSkyTrance()) return { html: `${ico("trance")} SKY TRANCE`, color: "#158ca3" };
@@ -1781,10 +1972,16 @@
       };
       const b1 = fmtBadge(f1);
       const b2 = fmtBadge(f2);
-      this.el.hudP1Elem.innerHTML = b1.html;
-      this.el.hudP2Elem.innerHTML = b2.html;
-      this.el.hudP1Elem.style.color = b1.color;
-      this.el.hudP2Elem.style.color = b2.color;
+      this._setHtmlIfChanged("hudP1Elem", this.el.hudP1Elem, b1.html);
+      this._setHtmlIfChanged("hudP2Elem", this.el.hudP2Elem, b2.html);
+      if (this._hudCache.hudP1ElemColor !== b1.color) {
+        this._hudCache.hudP1ElemColor = b1.color;
+        this.el.hudP1Elem.style.color = b1.color;
+      }
+      if (this._hudCache.hudP2ElemColor !== b2.color) {
+        this._hudCache.hudP2ElemColor = b2.color;
+        this.el.hudP2Elem.style.color = b2.color;
+      }
     }
 
     _openVictoryScreen() {
@@ -1826,11 +2023,11 @@
       const c = w.course;
       const stars = w.getStars();
       const f1 = this.fighters[0];
-      const mins = Math.floor(w.elapsed / 60);
-      const secs = (w.elapsed % 60).toFixed(1).padStart(4, "0");
+      const fin = w.finishFighter || f1;
+      const timeStr = this._formatTime(w.elapsed);
 
-      EB.renderPortrait(this.el.victoryPortraitCanvas, f1.config);
-      this.el.victoryPortraitRing.style.background = f1.config.bg;
+      EB.renderPortrait(this.el.victoryPortraitCanvas, fin.config);
+      this.el.victoryPortraitRing.style.background = fin.config.bg;
       this.el.victoryIcon.innerHTML = ico("flag");
       this.el.victoryStarsRow.innerHTML = [0, 1, 2]
         .map((s) => ico(s < stars ? "star-full" : "star-empty"))
@@ -1841,7 +2038,7 @@
 
       const chips = [
         `${ico("coin")} ${w.coinsCollected} / ${w.totalCoins} Coins`,
-        `${ico("clock")} ${String(mins).padStart(2, "0")}:${secs}`,
+        `${ico("clock")} ${timeStr}`,
         w.falls === 0
           ? `${ico("sparkle")} Flawless Run!`
           : `${ico("heart-full")} ${w.falls} Fall${w.falls === 1 ? "" : "s"}`,
@@ -1858,6 +2055,7 @@
     }
 
     _loop(ts) {
+      requestAnimationFrame((next) => this._loop(next));
       const rawDt = Math.min(0.05, Math.max(0, (ts - this.lastFrame) / 1000));
       this.lastFrame = ts;
       this.acc += rawDt;
@@ -1867,13 +2065,15 @@
         this.acc -= W.FIXED_DT;
       }
 
-      this.renderer.render(this.world, this.fighters, {
-        p2IsAI: this._isP2Bot(),
-        p2Tag: this.mode === "dojo" ? "DUMMY" : this._isP2Bot() ? "AI" : "P2",
-        showAim: this.screen === "playing",
-      });
-
-      requestAnimationFrame((next) => this._loop(next));
+      try {
+        this.renderer.render(this.world, this.fighters, {
+          p2IsAI: this._isP2Bot(),
+          p2Tag: this.mode === "dojo" ? "DUMMY" : this._isP2Bot() ? "AI" : "P2",
+          showAim: this.screen === "playing",
+        });
+      } catch (_err) {
+        // Guard against a transient canvas error killing the animation loop
+      }
     }
   }
 

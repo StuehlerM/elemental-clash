@@ -8,17 +8,23 @@
   <meta property="og:description" content="Mix Water, Fire, Earth, Air, and martial arts in a 2D physics brawler &amp; obstacle run — playable right in your browser!" />
   <meta property="og:url" content="https://stuehlerm.github.io/elemental-clash/" />
   <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#f5edd8" />
   <title>Elemental Clash — Elemental Physics Brawler</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div id="app">
+  <main id="app">
     <div id="stage-wrapper">
+      <noscript>
+        <div class="noscript-fallback">
+          Elemental Clash requires JavaScript to run the 2D elemental physics arena. Please enable JavaScript in your browser and reload.
+        </div>
+      </noscript>
       <canvas id="game-canvas" width="1280" height="720" aria-label="Elemental Clash Game Arena"></canvas>
 
       <!-- Active Match HUD -->
-      <div id="hud" class="hud hidden" aria-live="polite">
+      <div id="hud" class="hud hidden">
         <div class="hud-side hud-p1" id="hud-p1-side">
           <div class="hud-avatar" id="hud-p1-avatar"></div>
           <div class="hud-info">
@@ -40,7 +46,7 @@
               </div>
             </div>
             <div class="hud-subrow">
-              <span class="hud-alt-badge" id="hud-p1-alt">S: Frost Shield</span>
+              <span class="hud-alt-badge" id="hud-p1-alt">S: Octopus Frost</span>
               <span class="hud-charge-hint" id="hud-p1-elem"></span>
             </div>
           </div>
@@ -75,7 +81,7 @@
             </div>
             <div class="hud-subrow hud-subrow-right">
               <span class="hud-charge-hint" id="hud-p2-elem"></span>
-              <span class="hud-alt-badge" id="hud-p2-alt">↓: Lightning Bolt</span>
+              <span class="hud-alt-badge" id="hud-p2-alt">↓: Sweep &amp; Redirect</span>
             </div>
           </div>
           <div class="hud-avatar" id="hud-p2-avatar"></div>
@@ -83,7 +89,7 @@
       </div>
 
       <!-- Platformer Course HUD -->
-      <div id="hud-platformer" class="hud-platformer hidden" aria-live="polite">
+      <div id="hud-platformer" class="hud-platformer hidden">
         <div class="plat-hud-left">
           <div class="plat-course-name" id="plat-course-name">Stepping Falls</div>
           <div class="plat-stats-row">
@@ -125,7 +131,7 @@
             <button class="dojo-mini-btn" id="btn-dojo-reset" type="button">Reset <kbd>R</kbd></button>
           </div>
         </div>
-        <div class="dojo-switcher" id="dojo-switcher" aria-label="Quick Switch Fighter"></div>
+        <div class="dojo-switcher" id="dojo-switcher" role="group" aria-label="Quick Switch Fighter"></div>
       </div>
 
       <!-- Context-aware, sleek bottom controls ribbon (toggleable with H) -->
@@ -148,13 +154,13 @@
       </div>
 
       <!-- Center Match Banner (Round 1 / Fight / KO) -->
-      <div id="banner" class="banner hidden">
+      <div id="banner" class="banner hidden" role="status" aria-live="polite">
         <div class="banner-title" id="banner-title">ROUND 1</div>
         <div class="banner-sub" id="banner-sub">GET READY!</div>
       </div>
 
       <!-- Secret Easter Egg Toast -->
-      <div id="secret-toast" class="secret-toast hidden" aria-live="polite"></div>
+      <div id="secret-toast" class="secret-toast hidden" role="status" aria-live="polite"></div>
 
       <!-- TITLE SCREEN -->
       <div id="screen-title" class="overlay-screen">
@@ -189,34 +195,34 @@
           </div>
 
           <div class="mode-grid" id="title-modes" role="listbox" aria-label="Game Modes">
-            <button class="mode-card mode-1v1 selected" data-mode="1v1" type="button">
-              <div class="mode-emblem" data-icon="mode-1v1"></div>
-              <div class="mode-name">1v1 Duel</div>
-              <div class="mode-desc">2 Players · Shared Keyboard</div>
+            <button class="mode-card mode-1v1 selected" data-mode="1v1" type="button" role="option" aria-selected="true">
+              <span class="mode-emblem" data-icon="mode-1v1"></span>
+              <span class="mode-name">1v1 Duel</span>
+              <span class="mode-desc">2 Players · Shared Keyboard</span>
               <span class="mode-cta">Press Space</span>
             </button>
-            <button class="mode-card mode-ai" data-mode="ai" type="button">
-              <div class="mode-emblem" data-icon="mode-ai"></div>
-              <div class="mode-name">1P vs AI</div>
-              <div class="mode-desc">Solo · Easy to Clever Bot</div>
+            <button class="mode-card mode-ai" data-mode="ai" type="button" role="option" aria-selected="false">
+              <span class="mode-emblem" data-icon="mode-ai"></span>
+              <span class="mode-name">1P vs AI</span>
+              <span class="mode-desc">Solo · Easy to Clever Bot</span>
               <span class="mode-cta">Press Space</span>
             </button>
-            <button class="mode-card mode-sandbox" data-mode="sandbox" type="button">
-              <div class="mode-emblem" data-icon="mode-sandbox"></div>
-              <div class="mode-name">Sandbox</div>
-              <div class="mode-desc">No KOs · Mix Elements Freely</div>
+            <button class="mode-card mode-sandbox" data-mode="sandbox" type="button" role="option" aria-selected="false">
+              <span class="mode-emblem" data-icon="mode-sandbox"></span>
+              <span class="mode-name">Sandbox</span>
+              <span class="mode-desc">No KOs · Mix Elements Freely</span>
               <span class="mode-cta">Press Space</span>
             </button>
-            <button class="mode-card mode-adventure" data-mode="adventure" type="button">
-              <div class="mode-emblem" data-icon="mode-adventure"></div>
-              <div class="mode-name">Obstacle Run</div>
-              <div class="mode-desc">3 Courses · 1P Solo or 2P Co-op</div>
+            <button class="mode-card mode-adventure" data-mode="adventure" type="button" role="option" aria-selected="false">
+              <span class="mode-emblem" data-icon="mode-adventure"></span>
+              <span class="mode-name">Obstacle Run</span>
+              <span class="mode-desc">3 Courses · 1P Solo or 2P Co-op</span>
               <span class="mode-cta">Press Space</span>
             </button>
-            <button class="mode-card mode-dojo" data-mode="dojo" type="button">
-              <div class="mode-emblem" data-icon="mode-dojo"></div>
-              <div class="mode-name">Training Dojo</div>
-              <div class="mode-desc">Adaptive Arena · Test All Skills</div>
+            <button class="mode-card mode-dojo" data-mode="dojo" type="button" role="option" aria-selected="false">
+              <span class="mode-emblem" data-icon="mode-dojo"></span>
+              <span class="mode-name">Training Dojo</span>
+              <span class="mode-desc">Adaptive Arena · Test All Skills</span>
               <span class="mode-cta">Press Space</span>
             </button>
           </div>
@@ -315,7 +321,7 @@
               <span class="opt-label" id="opt-arena-label">Arena <kbd>Q</kbd></span>
               <div class="opt-stepper">
                 <button class="step-btn" id="btn-arena-prev" type="button" aria-label="Previous Arena" data-icon="chevron-left"></button>
-                <button class="opt-pill opt-pill-arena" id="opt-arena" type="button">
+                <button class="opt-pill opt-pill-arena" id="opt-arena" type="button" aria-labelledby="opt-arena-label opt-arena-text">
                   <span class="arena-swatch" id="arena-swatch"></span>
                   <span id="opt-arena-text">Random</span>
                 </button>
@@ -324,15 +330,15 @@
             </div>
             <div class="opt-group" id="opt-ai-wrap">
               <span class="opt-label" id="opt-ai-label">Bot Skill <kbd>E</kbd></span>
-              <button class="opt-pill" id="opt-ai" type="button">Easy</button>
+              <button class="opt-pill" id="opt-ai" type="button" aria-labelledby="opt-ai-label opt-ai">Easy</button>
             </div>
             <div class="opt-group">
-              <span class="opt-label">Aim <kbd>Tab</kbd></span>
-              <button class="opt-pill" id="opt-aim" type="button">Auto-Aim</button>
+              <span class="opt-label" id="opt-aim-label">Aim <kbd>Tab</kbd></span>
+              <button class="opt-pill" id="opt-aim" type="button" aria-labelledby="opt-aim-label opt-aim">Auto-Aim</button>
             </div>
             <div class="opt-group">
-              <span class="opt-label">Chi <kbd>C</kbd></span>
-              <button class="opt-pill" id="opt-chi" type="button">On</button>
+              <span class="opt-label" id="opt-chi-label">Chi <kbd>C</kbd></span>
+              <button class="opt-pill" id="opt-chi" type="button" aria-labelledby="opt-chi-label opt-chi">On</button>
             </div>
             <button class="start-btn" id="btn-start-match" type="button">
               <span id="btn-start-label">Start Battle!</span>
@@ -343,13 +349,13 @@
       </div>
 
       <!-- ELEMENTS & CONTROLS GUIDE MODAL -->
-      <div id="screen-guide" class="overlay-screen hidden">
+      <div id="screen-guide" class="overlay-screen hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
         <div class="guide-card dojo-panel">
           <div class="guide-header">
             <div class="guide-title-group">
               <span class="guide-emblem" data-icon="guide"></span>
               <div>
-                <h2 class="modal-title">Guide — Elements &amp; Controls</h2>
+                <h2 class="modal-title" id="guide-title">Guide — Elements &amp; Controls</h2>
                 <p class="guide-sub">Mix elemental powers in mid-air for real physics reactions!</p>
               </div>
             </div>
@@ -361,27 +367,27 @@
               <h3 class="guide-sec-title">Elemental Chemistry</h3>
               <div class="rx-list">
                 <div class="rx-item">
-                  <div class="rx-eq"><span data-icon="water"></span>+<span data-icon="fire"></span>→<span data-icon="steam"></span></div>
+                  <div class="rx-eq" aria-label="Water plus Fire produces Steam"><span data-icon="water" role="img" aria-label="Water"></span><span aria-hidden="true">+</span><span data-icon="fire" role="img" aria-label="Fire"></span><span aria-hidden="true">→</span><span data-icon="steam" role="img" aria-label="Steam"></span></div>
                   <div class="rx-info"><strong>Steam Cloud</strong><span>Water extinguishes fire into rising mist</span></div>
                 </div>
                 <div class="rx-item">
-                  <div class="rx-eq"><span data-icon="fire"></span>+<span data-icon="earth"></span>→<span data-icon="lava"></span></div>
+                  <div class="rx-eq" aria-label="Fire plus Earth produces Molten Lava"><span data-icon="fire" role="img" aria-label="Fire"></span><span aria-hidden="true">+</span><span data-icon="earth" role="img" aria-label="Earth"></span><span aria-hidden="true">→</span><span data-icon="lava" role="img" aria-label="Molten Lava"></span></div>
                   <div class="rx-info"><strong>Molten Lava</strong><span>Heavy heat turns earth boulders molten</span></div>
                 </div>
                 <div class="rx-item">
-                  <div class="rx-eq"><span data-icon="water"></span>+<span data-icon="lava"></span>→<span data-icon="stone"></span></div>
+                  <div class="rx-eq" aria-label="Water plus Lava produces Cooled Stone"><span data-icon="water" role="img" aria-label="Water"></span><span aria-hidden="true">+</span><span data-icon="lava" role="img" aria-label="Lava"></span><span aria-hidden="true">→</span><span data-icon="stone" role="img" aria-label="Cooled Stone"></span></div>
                   <div class="rx-info"><strong>Cooled Stone</strong><span>Splash lava to harden it back to rock</span></div>
                 </div>
                 <div class="rx-item">
-                  <div class="rx-eq"><span data-icon="freeze"></span>+<span data-icon="water"></span>→<span data-icon="freeze"></span></div>
-                  <div class="rx-info"><strong>Flash Freeze</strong><span>Frost Lance &amp; Frost Shield freeze pools</span></div>
+                  <div class="rx-eq" aria-label="Frost plus Water produces Flash Freeze"><span data-icon="freeze" role="img" aria-label="Frost"></span><span aria-hidden="true">+</span><span data-icon="water" role="img" aria-label="Water"></span><span aria-hidden="true">→</span><span data-icon="freeze" role="img" aria-label="Ice"></span></div>
+                  <div class="rx-info"><strong>Flash Freeze</strong><span>Frost Lance &amp; Octopus Frost freeze pools</span></div>
                 </div>
                 <div class="rx-item">
-                  <div class="rx-eq"><span data-icon="fire"></span>+<span data-icon="freeze"></span>→<span data-icon="melt"></span></div>
+                  <div class="rx-eq" aria-label="Fire plus Ice produces Thermal Melt"><span data-icon="fire" role="img" aria-label="Fire"></span><span aria-hidden="true">+</span><span data-icon="freeze" role="img" aria-label="Ice"></span><span aria-hidden="true">→</span><span data-icon="melt" role="img" aria-label="Melt"></span></div>
                   <div class="rx-info"><strong>Thermal Melt</strong><span>Fire &amp; Lightning melt ice walls &amp; pools</span></div>
                 </div>
                 <div class="rx-item">
-                  <div class="rx-eq"><span data-icon="air"></span>/<span data-icon="fan"></span>→<span data-icon="deflect"></span></div>
+                  <div class="rx-eq" aria-label="Air or War Fans produce Deflect and Parry"><span data-icon="air" role="img" aria-label="Air"></span><span aria-hidden="true">/</span><span data-icon="fan" role="img" aria-label="War Fans"></span><span aria-hidden="true">→</span><span data-icon="deflect" role="img" aria-label="Deflect"></span></div>
                   <div class="rx-info"><strong>Deflect &amp; Parry</strong><span>Wind gusts &amp; War Fans reverse shots</span></div>
                 </div>
               </div>
@@ -420,10 +426,10 @@
       </div>
 
       <!-- PAUSE OVERLAY -->
-      <div id="screen-pause" class="overlay-screen hidden">
+      <div id="screen-pause" class="overlay-screen hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="modal-card dojo-panel">
           <div class="modal-crest" data-icon="pause"></div>
-          <h2 class="modal-title">Paused</h2>
+          <h2 class="modal-title" id="pause-title">Paused</h2>
           <p class="modal-sub" id="pause-sub">Take a breath, fighters!</p>
           <div class="modal-buttons" id="pause-buttons">
             <button class="modal-btn selected" data-action="resume" type="button">Resume Match</button>
@@ -437,11 +443,11 @@
       </div>
 
       <!-- VICTORY OVERLAY -->
-      <div id="screen-victory" class="overlay-screen hidden">
+      <div id="screen-victory" class="overlay-screen hidden" role="dialog" aria-modal="true" aria-labelledby="victory-title">
         <div class="modal-card victory-card dojo-panel">
           <div class="victory-emblem-wrap">
             <div class="victory-portrait-ring" id="victory-portrait-ring">
-              <canvas id="victory-portrait-canvas" width="96" height="96"></canvas>
+              <canvas id="victory-portrait-canvas" width="96" height="96" aria-hidden="true"></canvas>
               <span class="victory-mini-crest" id="victory-icon"></span>
             </div>
             <div class="victory-stars-row hidden" id="victory-stars-row"></div>
@@ -459,7 +465,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </main>
 
   <!-- Zero-build modular scripts (works via double-click file:// OR http://) -->
   <script defer src="js/constants.js"></script>

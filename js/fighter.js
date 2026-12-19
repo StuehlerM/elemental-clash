@@ -10,14 +10,23 @@
       this.config = config;
       this.radius = T.RADIUS_W;
       this.height = T.HEIGHT;
+      this.maxHp = config.maxHp || T.MAX_HP;
+      this.maxJumps = config.maxJumps || T.MAX_JUMPS;
+      this.animTime = index * 1.7;
+      this.scarf = [];
+      for (let i = 0; i < 6; i++) {
+        this.scarf.push({ x: spawn.x, y: spawn.y - 36 });
+      }
+      this._initRuntimeState(spawn, 0);
+    }
 
+    _initRuntimeState(spawn, initialBendCooldown = 0) {
       this.x = spawn.x;
       this.y = spawn.y;
       this.vx = 0;
       this.vy = 0;
-      this.facing = index === 0 ? 1 : -1;
+      this.facing = this.index === 0 ? 1 : -1;
 
-      this.maxHp = config.maxHp || T.MAX_HP;
       this.hp = this.maxHp;
       this.displayHp = this.maxHp;
       this.regenDelay = 0;
@@ -28,7 +37,6 @@
       this.chiFlash = 0;
 
       // Movement state
-      this.maxJumps = config.maxJumps || T.MAX_JUMPS;
       this.onGround = false;
       this.coyoteTimer = 0;
       this.jumpBuffer = 0;
@@ -37,8 +45,8 @@
       this.inWater = false;
 
       // Combat & timing state
-      this.aimAngle = index === 0 ? 0 : Math.PI;
-      this.bendCooldown = 0;
+      this.aimAngle = this.index === 0 ? 0 : Math.PI;
+      this.bendCooldown = initialBendCooldown;
       this.bendBuffer = 0;
       this.charging = false;
       this.chargeTime = 0;
@@ -74,18 +82,23 @@
       this.fanComboResetTimer = 0;
       this.whirlwindAnim = 0;
       this.flipAnim = 0;
+      this.flipDur = 0.34;
       this.flipDir = this.facing;
+      this.lastFlipWasDirectional = false;
       this.lastMoveDir = 0;
 
       // Elemental & martial specialty states
       this.redirectTimer = 0;
+      this.redirectIFrames = 0;
       this.flameSweepAnim = 0;
       this.fireJetAnim = 0;
       this.unhingedNotified = false;
       this.seismicPulseTimer = 0;
       this.seismicTarget = null;
       this.stompDiving = false;
+      this.slamCooldown = 0;
       this.stonePoiseTimer = 0;
+      this.counterFlickCooldown = 0;
       this.sprintRunTime = 0;
       this.sprintDir = 0;
       this.airScooterActive = false;
@@ -120,10 +133,9 @@
       // Visual polish (squash & stretch + flowing scarf)
       this.scaleX = 1;
       this.scaleY = 1;
-      this.animTime = index * 1.7;
-      this.scarf = [];
-      for (let i = 0; i < 6; i++) {
-        this.scarf.push({ x: this.x - this.facing * i * 7, y: this.y - 36 });
+      for (let i = 0; i < this.scarf.length; i++) {
+        this.scarf[i].x = this.x - this.facing * i * 7;
+        this.scarf[i].y = this.y - 36;
       }
     }
 
@@ -136,7 +148,7 @@
     }
 
     isGliding() {
-      return this.isSkyTrance() && !this.onGround && this.hitstun <= 0;
+      return this.isSkyTrance() && !this.onGround && this.hitstun <= 0 && this.frozenTimer <= 0 && this.rootedTimer <= 0;
     }
 
     _enterSkyTrance(world, refreshOnly = false) {
@@ -181,90 +193,7 @@
     }
 
     resetForRound(spawn) {
-      this.x = spawn.x;
-      this.y = spawn.y;
-      this.vx = 0;
-      this.vy = 0;
-      this.facing = this.index === 0 ? 1 : -1;
-      this.hp = this.maxHp;
-      this.displayHp = this.maxHp;
-      this.chi = T.CHI_MAX;
-      this.chiRegenDelay = 0;
-      this.chiFlash = 0;
-      this.onGround = false;
-      this.coyoteTimer = 0;
-      this.jumpBuffer = 0;
-      this.jumpsLeft = this.maxJumps;
-      this.bendCooldown = 0.25;
-      this.bendBuffer = 0;
-      this.charging = false;
-      this.chargeTime = 0;
-      this.chargeNotified = false;
-      this.shielding = false;
-      this.shieldEnergy = T.SHIELD_MAX_ENERGY;
-      this.shieldPulseCooldown = 0;
-      this.shieldBrokenCooldown = 0;
-      this.shieldSuppressUntilRelease = false;
-      this.shieldFlash = 0;
-      this.lightningCooldown = 0;
-      this.iFrames = 0;
-      this.hitFlash = 0;
-      this.lavaCooldown = 0;
-      this.castAnim = 0;
-      this.earthStompAnim = 0;
-      this.kickAnim = 0;
-      this.kickDir = this.facing;
-      this.hitstun = 0;
-      this.chiBlockedTimer = 0;
-      this.limbLockTimer = 0;
-      this.pinnedTimer = 0;
-      this.rootedTimer = 0;
-      this.frozenTimer = 0;
-      this.caltropSlowTimer = 0;
-      this.parryBoostTimer = 0;
-      this.riposteTimer = 0;
-      this.cleaveBuffTimer = 0;
-      this.fanComboStep = 0;
-      this.fanComboResetTimer = 0;
-      this.whirlwindAnim = 0;
-      this.flipAnim = 0;
-      this.flipDir = this.facing;
-      this.lastMoveDir = 0;
-      this.redirectTimer = 0;
-      this.flameSweepAnim = 0;
-      this.fireJetAnim = 0;
-      this.unhingedNotified = false;
-      this.seismicPulseTimer = 0;
-      this.seismicTarget = null;
-      this.stompDiving = false;
-      this.stonePoiseTimer = 0;
-      this.sprintRunTime = 0;
-      this.sprintDir = 0;
-      this.airScooterActive = false;
-      this.waterHealTime = 0;
-      this.waterHealing = false;
-      this.octopusActive = false;
-      this.wallTouchDir = 0;
-      this.headBounceCooldown = 0;
-      this.tranceTimer = 0;
-      this.meditateTime = 0;
-      this.meditating = false;
-      this.tranceDownSuppress = false;
-      this.gliderOpen = 0;
-      this.gliderTilt = 0;
-      this.waterJetMaxFuel = T.WATER_JET_MAX_FUEL;
-      this.waterJetFuel = T.WATER_JET_MAX_FUEL;
-      this.waterJetActive = false;
-      this.waterJetVisual = 0;
-      this.inBubble = false;
-      this.bubbleTimer = 0;
-      this.platformVelX = 0;
-      this.scaleX = 1;
-      this.scaleY = 1;
-      for (let i = 0; i < this.scarf.length; i++) {
-        this.scarf[i].x = this.x - this.facing * i * 7;
-        this.scarf[i].y = this.y - 36;
-      }
+      this._initRuntimeState(spawn, 0.25);
     }
 
     takeHit(damage, kbX, kbY, elemType, chipOnly = false) {
@@ -281,8 +210,11 @@
       this.iFrames = T.HIT_IFRAMES;
       this.hitFlash = 0.22;
 
-      // Fire, Lava, or Lightning instantly melts Maren's Flash-Freeze trap!
-      if (this.frozenTimer > 0 && (elemType === "fire" || elemType === "lava" || elemType === "lightning" || elemType === "fire_dagger")) {
+      // Fire, Lava, Lightning, or Cyclone instantly melts Maren's Flash-Freeze trap!
+      if (
+        this.frozenTimer > 0 &&
+        (elemType === "fire" || elemType === "lava" || elemType === "lightning" || elemType === "fire_dagger" || elemType === "cyclone")
+      ) {
         this.frozenTimer = 0;
       }
 
@@ -297,6 +229,13 @@
         this.vy = Math.min(this.vy, kbY * (isHeavyEarth ? 0.86 : 1.0));
         this.onGround = false;
         this.stompDiving = false;
+        this.charging = false;
+        this.chargeTime = 0;
+        this.chargeNotified = false;
+        this.shielding = false;
+        this.waterHealing = false;
+        this.waterHealTime = 0;
+        this.octopusActive = false;
       } else {
         this.vx += kbX * 0.22;
       }
@@ -352,6 +291,9 @@
       EB.audio.shieldBlock();
       if (this.shieldEnergy <= 0) {
         this.shielding = false;
+        this.waterHealing = false;
+        this.waterHealTime = 0;
+        this.octopusActive = false;
         this.shieldBrokenCooldown = 0.85;
       }
     }
@@ -360,9 +302,27 @@
       this.animTime += dt;
       this.displayHp += (this.hp - this.displayHp) * Math.min(1, dt * 8);
 
-      // Playground gentle HP recovery (only after a calm pause out of combat, no KOs)
-      if (options.sandbox) {
+      if (this.inBubble) {
+        this.scaleX += (1 - this.scaleX) * Math.min(1, dt * 14);
+        this.scaleY += (1 - this.scaleY) * Math.min(1, dt * 14);
+        this.vx = 0;
+        this.vy = 0;
+        this.waterJetActive = false;
+        this.shielding = false;
+        this.charging = false;
+        this.chargeTime = 0;
+        this.chargeNotified = false;
+        this.stompDiving = false;
+        this.meditating = false;
+        this._updateScarf(dt);
+        return;
+      }
+
+      // Gentle HP recovery delay (ticks in Sandbox & Training Dojo; Sandbox also auto-heals)
+      if (options.sandbox || options.dojo) {
         this.regenDelay = Math.max(0, this.regenDelay - dt);
+      }
+      if (options.sandbox) {
         if (this.hp < 15) this.hp = 15;
         if (this.regenDelay <= 0 && this.hp < this.maxHp) {
           this.hp = Math.min(this.maxHp, this.hp + dt * T.SANDBOX_REGEN_RATE);
@@ -399,11 +359,17 @@
       }
       if (this.whirlwindAnim > 0) this.whirlwindAnim = Math.max(0, this.whirlwindAnim - dt);
       if (this.redirectTimer > 0) this.redirectTimer = Math.max(0, this.redirectTimer - dt);
+      if (this.redirectIFrames > 0) this.redirectIFrames = Math.max(0, this.redirectIFrames - dt);
       if (this.flameSweepAnim > 0) this.flameSweepAnim = Math.max(0, this.flameSweepAnim - dt);
       if (this.fireJetAnim > 0) this.fireJetAnim = Math.max(0, this.fireJetAnim - dt);
       if (this.stonePoiseTimer > 0) this.stonePoiseTimer = Math.max(0, this.stonePoiseTimer - dt);
+      if (this.slamCooldown > 0) this.slamCooldown = Math.max(0, this.slamCooldown - dt);
+      if (this.counterFlickCooldown > 0) this.counterFlickCooldown = Math.max(0, this.counterFlickCooldown - dt);
       if (this.headBounceCooldown > 0) this.headBounceCooldown = Math.max(0, this.headBounceCooldown - dt);
-      if (this.flipAnim > 0) this.flipAnim = Math.max(0, this.flipAnim - dt);
+      if (this.flipAnim > 0) {
+        this.flipAnim = Math.max(0, this.flipAnim - dt);
+        if (this.flipAnim <= 0) this.lastFlipWasDirectional = false;
+      }
       if (this.tranceTimer > 0) this.tranceTimer = Math.max(0, this.tranceTimer - dt);
 
       // Spring squash-and-stretch back to 1,1
@@ -417,13 +383,23 @@
       const bendPressed = (input.bend && !this.prevBend) || !!input.bendTap;
       const bendReleased = !input.bend && this.prevBend;
       const isImmobilized = this.frozenTimer > 0 || this.rootedTimer > 0;
+      if (isImmobilized) {
+        this.charging = false;
+        this.chargeTime = 0;
+        this.chargeNotified = false;
+        this.shielding = false;
+        this.waterHealing = false;
+        this.waterHealTime = 0;
+        this.octopusActive = false;
+      }
 
       this.prevUp = !!input.up;
       this.prevDown = !!input.down;
       this.prevBend = !!input.bend;
 
       // Update Auto-Aim or Directional Aim (supports Solo Platformer target-locking too!)
-      this._updateAim(opponent, moveDir, input.up, options.autoAim, world);
+      const canTurn = this.hitstun <= 0 && !isImmobilized && !this.meditating;
+      this._updateAim(opponent, moveDir, input.up, options.autoAim, world, dt, canTurn);
 
       // Jump buffer & Coyote time
       if (upPressed) this.jumpBuffer = T.JUMP_BUFFER;
@@ -451,6 +427,7 @@
         this.onGround &&
         !this.isSkyTrance() &&
         this.hitstun <= 0 &&
+        !isImmobilized &&
         this.jumpBuffer <= 0;
 
       if (canMeditate) {
@@ -489,21 +466,23 @@
       }
 
       // KENJI & SECRET NOVA OFFENSIVE DOWN ABILITIES (No Shield — pure fire offense!)
-      const useChiNow = options.useChi !== false;
+      const useChi = options.useChi !== false;
       const isNoBlockFire = this.config.id === "fire" || this.config.id === "bluefire";
-      if (this.config.id === "fire" && (downPressed || input.down) && this.hitstun <= 0) {
-        if (this.lightningCooldown <= 0) {
-          this._castKenjiSweep(opponent, world, options.autoAim, useChiNow, downPressed);
+      if (this.config.id === "fire" && (downPressed || input.down) && this.hitstun <= 0 && !isImmobilized) {
+        if (this.lightningCooldown <= 0 && this.bendCooldown <= 0) {
+          this._castKenjiSweep(opponent, world, options.autoAim, useChi, downPressed);
         }
-      } else if (this.config.id === "bluefire" && (downPressed || input.down) && this.hitstun <= 0) {
-        if (this.lightningCooldown <= 0) {
-          this._castLightning(opponent, world, options.autoAim, useChiNow, downPressed);
+      } else if (this.config.id === "bluefire" && (downPressed || input.down) && this.hitstun <= 0 && !isImmobilized) {
+        if (this.lightningCooldown <= 0 && this.bendCooldown <= 0) {
+          this._castLightning(opponent, world, options.autoAim, useChi, downPressed);
         }
       }
 
       // TORIN TACTICAL RECALL: Pressing Down while Boomerang is outbound snaps it straight back!
-      if (this.config.id === "boomerang" && downPressed && this.hitstun <= 0 && world.recallBoomerang) {
-        world.recallBoomerang(this.index);
+      if (this.config.id === "boomerang" && downPressed && this.hitstun <= 0 && !isImmobilized && world.recallBoomerang) {
+        if (world.recallBoomerang(this.index)) {
+          this.shieldSuppressUntilRelease = true;
+        }
       }
 
       // PETRA AERIAL SEISMIC SLAM: Pressing Down mid-air slams straight into the floor!
@@ -512,15 +491,27 @@
         downPressed &&
         !this.onGround &&
         !this.stompDiving &&
+        this.slamCooldown <= 0 &&
         this.hitstun <= 0 &&
-        !isImmobilized
+        !isImmobilized &&
+        this.limbLockTimer <= 0
       ) {
-        this.stompDiving = true;
-        this.vy = Math.max(this.vy, T.PETRA_STOMP_VY);
-        this.vx *= 0.3;
-        this.stonePoiseTimer = 0.45;
-        this.shieldSuppressUntilRelease = true;
-        world.addRing(this.x, this.y - 26, 36, EB.COLORS.earthLight, 3, 0.22);
+        if (this.chiBlockedTimer > 0 || (useChi && this.chi < T.PETRA_SLAM_CHI_COST)) {
+          this.chiFlash = 0.34;
+          EB.audio.lowChi();
+        } else {
+          if (useChi) {
+            this.chi = Math.max(0, this.chi - T.PETRA_SLAM_CHI_COST);
+            this.chiRegenDelay = T.CHI_REGEN_DELAY;
+          }
+          this.slamCooldown = T.PETRA_SLAM_COOLDOWN;
+          this.stompDiving = true;
+          this.vy = Math.max(this.vy, T.PETRA_STOMP_VY);
+          this.vx *= 0.3;
+          this.stonePoiseTimer = 0.45;
+          this.shieldSuppressUntilRelease = true;
+          world.addRing(this.x, this.y - 26, 36, EB.COLORS.earthLight, 3, 0.22);
+        }
       }
 
       // PETRA SEISMIC SENSE: Barefoot ground awareness detects grounded opponents!
@@ -553,6 +544,8 @@
           world.addRing(this.x, this.y - 30, 46, EB.COLORS.lightningCore, 2.5, 0.3);
           world.addCallout(this.x, this.y - 84, "UNHINGED!", "#0c3a80", "#d4f2ff");
           if (EB.audio.castLightning) EB.audio.castLightning();
+        } else if (!unhinged) {
+          this.unhingedNotified = false;
         }
         if (Math.random() < dt * (unhinged ? 18 : 4.5)) {
           world.spawnParticle({
@@ -575,6 +568,8 @@
         (!!input.down || downPressed) &&
         !this.meditating &&
         !this.stompDiving &&
+        !this.isGliding() &&
+        !isImmobilized &&
         this.limbLockTimer <= 0 &&
         this.hitstun <= 0 &&
         this.shieldBrokenCooldown <= 0 &&
@@ -584,11 +579,12 @@
           this.shielding = true;
           this.charging = false;
           this.chargeTime = 0;
+          this.chargeNotified = false;
           this.scaleX = 1.14;
           this.scaleY = 0.86;
           EB.audio.shieldRaise();
           if (this.shieldPulseCooldown <= 0) {
-            this._triggerShieldPulse(opponent, world, options.fighters);
+            this._triggerShieldPulse(opponent, world, options.fighters, options.autoAim);
             this.shieldPulseCooldown = T.SHIELD_PULSE_COOLDOWN;
           }
         }
@@ -647,10 +643,11 @@
         this.onGround &&
         !this.shielding &&
         !this.meditating &&
-        !this.charging &&
+        (!this.charging || this.chargeTime <= 0.15) &&
         this.hitstun <= 0 &&
         !isImmobilized &&
-        moveDir !== 0
+        moveDir !== 0 &&
+        Math.abs(this.vx) > 80
       ) {
         if (moveDir === this.sprintDir) {
           this.sprintRunTime += dt;
@@ -690,6 +687,11 @@
       const maxJetFuel = fullWaterJet ? T.WATER_JET_MAX_FUEL : T.WATER_JET_DUEL_MAX_FUEL;
       this.waterJetMaxFuel = maxJetFuel;
       if (this.waterJetFuel > maxJetFuel) this.waterJetFuel = maxJetFuel;
+      const willJump =
+        this.jumpBuffer > 0 &&
+        this.hitstun <= 0 &&
+        !isImmobilized &&
+        (this.coyoteTimer > 0 || this.jumpsLeft > 0);
       const canWaterJetNow =
         this.config.id === "water" &&
         !this.onGround &&
@@ -697,8 +699,9 @@
         !isImmobilized &&
         this.hitstun <= 0 &&
         !!input.up &&
+        !willJump &&
         this.waterJetFuel > 0.03 &&
-        (this.waterJetActive || this.jumpsLeft === 0 || this.vy > -110);
+        (this.waterJetActive || this.vy > -110);
 
       if (canWaterJetNow) {
         this.waterJetActive = true;
@@ -791,7 +794,7 @@
           this.jumpsLeft = Math.max(1, this.jumpsLeft);
           this.jumpBuffer = 0;
         }
-      } else if (this.jumpBuffer > 0) {
+      } else if (this.jumpBuffer > 0 && this.hitstun <= 0) {
         if (this.coyoteTimer > 0) {
           this.shielding = false;
           this.vy = -this.config.jumpVel;
@@ -813,6 +816,7 @@
           this.jumpBuffer = 0;
           this.wallTouchDir = 0;
           this.flipAnim = 0.3;
+          this.flipDur = 0.3;
           this.flipDir = kickDir;
           this.scaleX = 0.78;
           this.scaleY = 1.24;
@@ -821,6 +825,7 @@
           if (EB.audio.wallKick) EB.audio.wallKick();
         } else if (this.jumpsLeft > 0) {
           this.shielding = false;
+          this.stompDiving = false;
           this.vy = -this.config.jumpVel * 0.88;
           this.jumpsLeft--;
           this.jumpBuffer = 0;
@@ -828,6 +833,7 @@
           this.scaleY = 1.2;
           if (this.config.id === "chi") {
             this.flipAnim = 0.26;
+            this.flipDur = 0.26;
             this.flipDir = this.facing;
           } else if (this.config.id === "fire" || this.config.id === "bluefire") {
             // Kenji & Nova Flame-Jet Double Jump! (Directional fire boost + melts ice / heats stone below!)
@@ -846,13 +852,11 @@
         }
       }
 
-      const useChi = options.useChi !== false;
-
       // Chi regeneration (when Chi is enabled; disabled mode keeps Chi full for unlimited bending!)
       if (!useChi) {
         this.chi = T.CHI_MAX;
         this.chiRegenDelay = 0;
-        this.chiFlash = 0;
+        if (this.chiBlockedTimer <= 0) this.chiFlash = 0;
       } else if (!this.charging && this.chiRegenDelay <= 0 && this.chi < T.CHI_MAX) {
         this.chi = Math.min(T.CHI_MAX, this.chi + T.CHI_REGEN_RATE * dt);
       }
@@ -864,6 +868,9 @@
         this.bendBuffer > 0 &&
         !this.charging &&
         this.bendCooldown <= 0 &&
+        this.hitstun <= 0 &&
+        !isImmobilized &&
+        this.chiBlockedTimer <= 0 &&
         (!useChi || this.chi >= T.CHI_TAP_COST)
       ) {
         const pushDir = options.autoAim && opponent ? (opponent.x >= this.x ? 1 : -1) : this.facing;
@@ -874,7 +881,15 @@
       }
 
       // Bending Charge / Tap-vs-Hold (single button, drop-proof, optionally Chi-gated!)
-      if (this.bendBuffer > 0 && !this.charging && !this.shielding && !this.meditating && this.bendCooldown <= 0) {
+      if (
+        this.bendBuffer > 0 &&
+        !this.charging &&
+        !this.shielding &&
+        !this.meditating &&
+        this.bendCooldown <= 0 &&
+        this.hitstun <= 0 &&
+        !isImmobilized
+      ) {
         this.bendBuffer = 0;
         if (this.chiBlockedTimer > 0) {
           this.chiFlash = 0.34;
@@ -891,7 +906,7 @@
         }
       }
       if (this.charging) {
-        if (this.chiBlockedTimer > 0) {
+        if (this.chiBlockedTimer > 0 || this.hitstun > 0 || isImmobilized) {
           this.charging = false;
           this.chargeTime = 0;
           this.chargeNotified = false;
@@ -908,7 +923,7 @@
                 ? { x: pushTarget.x, y: pushTarget.groundY }
                 : kickTargets.length > 0
                   ? { x: kickTargets[0].x, y: kickTargets[0].y + kickTargets[0].radius }
-                  : this._findEarthDrawSpot(this.facing, world);
+                  : this._findEarthDrawSpot(chargeDir, world);
               world.spawnParticle({
                 type: "spark",
                 x: gSpot.x + (Math.random() - 0.5) * 34,
@@ -932,7 +947,7 @@
             // Enough Chi for a normal bend, not yet enough for a Charged Super -> release clean tap bend immediately!
             this._releaseBend(false, opponent, world, options.autoAim, useChi);
           }
-        } else if (bendReleased || !input.bend || this.shielding) {
+        } else if (bendReleased || !input.bend) {
           const isCharged = this.chargeTime >= T.CHARGE_READY_TIME && (!useChi || this.chi >= T.CHI_CHARGE_COST);
           this._releaseBend(isCharged, opponent, world, options.autoAim, useChi);
         }
@@ -1012,24 +1027,25 @@
       }
 
       // Update flowing hair/cape/ribbon trail
-      this._updateScarf(dt, world);
+      this._updateScarf(dt);
     }
 
-    _updateAim(opponent, moveDir, holdingUp, autoAim, world) {
+    _updateAim(opponent, moveDir, holdingUp, autoAim, world, dt = W.FIXED_DT, canTurn = true) {
       if (autoAim && opponent) {
         const dx = opponent.x - this.x;
         const dy = opponent.y - opponent.height * 0.52 - (this.y - this.height * 0.56);
         const targetAngle = Math.atan2(dy, dx);
-        // Smooth angular interpolation
+        // Frame-rate-independent smooth angular interpolation
         let diff = targetAngle - this.aimAngle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        this.aimAngle += diff * 0.35;
-        if (Math.abs(dx) > 16) {
+        const lerpAlpha = 1 - Math.pow(1 - 0.35, dt * 60);
+        this.aimAngle += diff * lerpAlpha;
+        if (canTurn && Math.abs(dx) > 16) {
           this.facing = dx >= 0 ? 1 : -1;
         }
       } else {
-        if (moveDir !== 0) this.facing = moveDir;
+        if (canTurn && moveDir !== 0) this.facing = moveDir;
         let targetAngle = this.facing === 1 ? 0 : Math.PI;
         if (holdingUp && !this.waterJetActive) {
           targetAngle = this.facing === 1 ? -0.42 : Math.PI + 0.42;
@@ -1045,13 +1061,13 @@
       }
     }
 
-    _triggerShieldPulse(opponent, world, fighters) {
+    _triggerShieldPulse(opponent, world, fighters, autoAim = true) {
       const elem = this.getActiveElement();
 
       if (elem === "earth") {
-        // Plant bare feet & raise a solid Stone Wall right in front of Petra + Metalbending Warp cameo!
+        // Plant bare feet & raise a solid Stone Wall right in front of Petra + Metal Warp cameo!
         if (this.onGround) {
-          const wallDir = opponent ? (opponent.x >= this.x ? 1 : -1) : this.facing;
+          const wallDir = autoAim && opponent ? (opponent.x >= this.x ? 1 : -1) : this.facing;
           world.addRing(this.x, this.y - 4, 62, "#d8e8c8", 2.5, 0.3);
           world.spawnPillar(this.x + wallDir * 68, this.y, this.index, this.x, wallDir);
           EB.audio.castEarth(false);
@@ -1069,7 +1085,7 @@
         if (this.inWater || (world.hasWaterNearby && world.hasWaterNearby(this.x, this.y, 145))) {
           this.octopusActive = true;
           for (const f of fighters || []) {
-            if (!f || f.index === this.index) continue;
+            if (!f || f.index === this.index || f.shielding || f.iFrames > 0) continue;
             const dx = f.x - this.x;
             const dy = f.y - this.y;
             if (Math.hypot(dx, dy) < 110 && !world.noFriendlyFire) {
@@ -1090,8 +1106,13 @@
         // Jade Parry pulse: crisp war-fan parry burst that reflects nearby shots + charges Jade Riposte!
         world.addRing(this.x, this.y - 28, 90, EB.COLORS.fanGold, 3.4, 0.24);
         if (EB.audio.fanSlash) EB.audio.fanSlash(false);
+        let parriedAny = false;
+        let firstParryX = this.x;
+        let firstParryY = this.y - 48;
         for (const p of world.particles) {
-          if (p.dead || p.owner === this.index || p.type === "spark" || p.type === "steam" || p.type === "cyclone") continue;
+          if (p.dead || p.owner === this.index || p.owner === -1 || p.type === "spark" || p.type === "steam" || p.type === "cyclone") continue;
+          if (world.noFriendlyFire && p.owner >= 0) continue;
+          if (p.type === "stone" && p.onGround && Math.hypot(p.vx, p.vy) < 80) continue;
           if (Math.hypot(p.x - this.x, p.y - (this.y - 28)) <= 92 + p.radius) {
             const away = p.x >= this.x ? 1 : -1;
             const spd = Math.max(520, Math.hypot(p.vx, p.vy) * 1.2);
@@ -1099,12 +1120,25 @@
             p.vy = -90;
             p.owner = this.index;
             p.deflected = true;
-            this.parryBoostTimer = T.PARRY_BOOST_DURATION;
-            this.riposteTimer = T.RIPOSTE_DURATION;
-            this.chi = Math.min(T.CHI_MAX, this.chi + 12);
+            if (p.type === "boomerang") {
+              p.returning = false;
+              p.recalled = false;
+              p.age = Math.min(p.age, 0.12);
+              p.hitMap = {};
+            }
             world.stats.deflect++;
-            world.addCallout(p.x, p.y - 24, "JADE PARRY!", "#1c5234", "#dff7e7");
+            if (!parriedAny) {
+              parriedAny = true;
+              firstParryX = p.x;
+              firstParryY = p.y - 24;
+            }
           }
+        }
+        if (parriedAny) {
+          this.parryBoostTimer = T.PARRY_BOOST_DURATION;
+          this.riposteTimer = T.RIPOSTE_DURATION;
+          this.chi = Math.min(T.CHI_MAX, this.chi + 12);
+          world.addCallout(firstParryX, firstParryY, "JADE PARRY!", "#1c5234", "#dff7e7");
         }
       } else if (elem === "boomerang") {
         // Iron Brace pulse: sturdy zero-knockback scout brace ring!
@@ -1117,13 +1151,14 @@
         let countered = false;
         for (const p of world.particles) {
           if (p.dead || p.owner === this.index || p.owner === -1) continue;
+          if (world.noFriendlyFire && p.owner >= 0) continue;
           if (p.type !== "fire" && p.type !== "water" && p.type !== "ice" && p.type !== "dagger" && p.type !== "air") continue;
           if (Math.hypot(p.x - this.x, p.y - (this.y - 28)) <= 96 + p.radius) {
             p.dead = true;
             world._spawnSparks(p.x, p.y, EB.COLORS.steel, 5);
             if (!countered) {
               countered = true;
-              const ang = opponent
+              const ang = autoAim && opponent
                 ? Math.atan2(opponent.y - opponent.height * 0.52 - (this.y - 30), opponent.x - this.x)
                 : this.aimAngle;
               world.spawnParticle({
@@ -1182,7 +1217,12 @@
     }
 
     _findEarthDrawSpot(dir, world) {
-      const gx = Math.max(W.WALL_LEFT + 34, Math.min(W.WALL_RIGHT - 34, this.x + dir * 44));
+      const rightBound = (world.worldRight || W.WALL_RIGHT) - 34;
+      const gx = Math.max(W.WALL_LEFT + 34, Math.min(rightBound, this.x + dir * 44));
+      if (world.isPlatformer && world.getGroundBelow) {
+        const gy = world.getGroundBelow(gx, this.y - 8);
+        return { x: gx, y: gy > W.HEIGHT ? this.y : gy };
+      }
       let surfaceY = W.FLOOR_Y;
       // Draw from an elevated stone platform if Petra is standing on or right above it!
       for (const plat of world.arena.platforms) {
@@ -1266,10 +1306,9 @@
     }
 
     _castLightning(opponent, world, autoAim, useChi, notifyLowChi) {
-      const isNova = this.config.id === "bluefire";
-      const unhinged = isNova && this.hp < this.maxHp * T.NOVA_UNHINGED_RATIO;
-      const chiCost = isNova ? T.NOVA_LIGHTNING_CHI_COST : T.LIGHTNING_CHI_COST;
-      const cd = isNova ? (unhinged ? 0.76 : T.NOVA_LIGHTNING_COOLDOWN) : T.LIGHTNING_COOLDOWN;
+      const unhinged = this.hp < this.maxHp * T.NOVA_UNHINGED_RATIO;
+      const chiCost = T.NOVA_LIGHTNING_CHI_COST;
+      const cd = unhinged ? 0.76 : T.NOVA_LIGHTNING_COOLDOWN;
 
       if (this.chiBlockedTimer > 0 || (useChi && this.chi < chiCost)) {
         if (notifyLowChi) {
@@ -1288,7 +1327,7 @@
       this.chargeTime = 0;
       this.chargeNotified = false;
       this.lightningCooldown = cd;
-      this.bendCooldown = Math.max(this.bendCooldown, isNova ? 0.2 : 0.24);
+      this.bendCooldown = Math.max(this.bendCooldown, 0.2);
       this.castAnim = 0.28;
       this.scaleX = 1.2;
       this.scaleY = 0.86;
@@ -1301,58 +1340,47 @@
       const oy = this.y - this.height * 0.56 + Math.sin(this.aimAngle) * 12;
 
       if (EB.audio.castLightning) EB.audio.castLightning();
-      world.addRing(ox, oy, isNova ? 44 : 38, EB.COLORS.lightning, 3.4, 0.24);
-      world._spawnSparks(ox, oy, EB.COLORS.lightningCore, isNova ? 8 : 5);
+      world.addRing(ox, oy, 44, EB.COLORS.lightning, 3.4, 0.24);
+      world._spawnSparks(ox, oy, EB.COLORS.lightningCore, 8);
 
-      if (isNova) {
-        if (unhinged) {
-          // Nova Unhinged (<45% HP): wild twin-forked Storm Lightning + agile recoil hop!
-          const jitter = (Math.random() - 0.5) * 0.1;
-          const sideSign = Math.random() < 0.5 ? -1 : 1;
-          const wildOffset = sideSign * (0.24 + Math.random() * 0.12);
-          world.spawnLightning({
-            owner: this.index,
-            angle: this.aimAngle + jitter,
-            length: 520,
-            damage: 13,
-            knockback: 315,
-            telegraph: 0.048,
-          });
-          world.spawnLightning({
-            owner: this.index,
-            angle: this.aimAngle + wildOffset,
-            length: 420,
-            damage: 9.5,
-            knockback: 245,
-            telegraph: 0.064,
-          });
-          this.vx -= this.facing * 135;
-          this.vy = Math.min(this.vy, -110);
-          if (Math.random() < 0.35) {
-            const quips = ["ZAP-HA!", "MORE LIGHTNING!", "BLUE FIRE!", "HEHE!"];
-            world.addCallout(this.x, this.y - 76, quips[Math.floor(Math.random() * quips.length)], "#0d3b66", "#d4f2ff");
-          }
-        } else {
-          // Nova Precision (>=45% HP): cold, surgical single high-voltage Lightning Bolt!
-          world.spawnLightning({
-            owner: this.index,
-            angle: this.aimAngle,
-            length: 540,
-            damage: 14.5,
-            knockback: 325,
-            telegraph: 0.045,
-          });
-          this.vx -= this.facing * 52;
+      if (unhinged) {
+        // Nova Unhinged (<45% HP): wild twin-forked Storm Lightning + agile recoil hop!
+        const jitter = (Math.random() - 0.5) * 0.1;
+        const sideSign = Math.random() < 0.5 ? -1 : 1;
+        const wildOffset = sideSign * (0.24 + Math.random() * 0.12);
+        world.spawnLightning({
+          owner: this.index,
+          angle: this.aimAngle + jitter,
+          length: 520,
+          damage: 13,
+          knockback: 315,
+          telegraph: 0.048,
+        });
+        world.spawnLightning({
+          owner: this.index,
+          angle: this.aimAngle + wildOffset,
+          length: 420,
+          damage: 9.5,
+          knockback: 245,
+          telegraph: 0.064,
+        });
+        this.vx -= this.facing * 135;
+        this.vy = Math.min(this.vy, -110);
+        if (Math.random() < 0.35) {
+          const quips = ["ZAP-HA!", "MORE LIGHTNING!", "BLUE FIRE!", "HEHE!"];
+          world.addCallout(this.x, this.y - 76, quips[Math.floor(Math.random() * quips.length)], "#0d3b66", "#d4f2ff");
         }
       } else {
+        // Nova Precision (>=45% HP): cold, surgical single high-voltage Lightning Bolt!
         world.spawnLightning({
           owner: this.index,
           angle: this.aimAngle,
-          length: 490,
-          damage: 14,
-          knockback: 315,
-          telegraph: 0.055,
+          length: 540,
+          damage: 14.5,
+          knockback: 325,
+          telegraph: 0.045,
         });
+        this.vx -= this.facing * 52;
       }
       return true;
     }
@@ -1448,6 +1476,7 @@
           const oppClose =
             opponent &&
             !world.isPlatformer &&
+            (autoAim || (opponent.x - this.x) * this.facing > -20) &&
             Math.hypot(opponent.x - this.x, opponent.y - this.y) < 150;
           if (oppClose) {
             EB.audio.castFire(false);
@@ -1561,7 +1590,7 @@
         const pushPillar = world.findPushablePillar(this, dir);
         if (pushPillar) {
           this.facing = dir;
-          this.stonePoiseTimer = 0.34;
+          this.stonePoiseTimer = Math.max(this.stonePoiseTimer, 0.34);
           world.pushPillar(pushPillar, dir, charged, this);
           return;
         }
@@ -1580,6 +1609,7 @@
           this.seismicTarget &&
           opponent &&
           !world.isPlatformer &&
+          (autoAim || (opponent.x - this.x) * this.facing > 0) &&
           Math.abs(opponent.x - this.x) > 105
         ) {
           this.facing = dir;
@@ -1653,7 +1683,7 @@
               vx: Math.cos(ang) * spd,
               vy: Math.sin(ang) * spd,
               radius: this.isSkyTrance() ? 22 : 21,
-              damage: this.isSkyTrance() ? 6.5 : 7,
+              damage: 7,
               volleyChip: this.isSkyTrance() ? 3.5 : 0,
               knockback: 400,
               rotation: ang,
@@ -1755,6 +1785,8 @@
         const hasBoomerangOut = world.hasActiveBoomerang && world.hasActiveBoomerang(this.index);
         if (charged && !hasBoomerangOut) {
           // Charged Torin -> Single Ricochet Boomerang (1 crisp wall/pillar bank-shot + Tactical Recall on Down!)
+          // Snappy follow-up cooldown lets Torin immediately weave Starsteel Sword or Heavy Sword Lunge while flying!
+          this.bendCooldown = 0.22;
           if (EB.audio.boomerangThrow) EB.audio.boomerangThrow();
           const spd = 805;
           world.spawnParticle({
@@ -1773,7 +1805,7 @@
             ricochetsLeft: 1,
             scoredHit: false,
             recalled: false,
-            returnTime: 0.58,
+            returnTime: 0.72,
           });
           world.addRing(ox, oy, 38, EB.COLORS.boomerang, 3.2, 0.24);
         } else {
@@ -1797,6 +1829,7 @@
             owner: this.index,
             kind: "meteor_sword",
             cleave: hasCleave,
+            heavy: heavySword,
             x: this.x,
             y: this.y - this.height * 0.52,
             angle: this.aimAngle,
@@ -1880,6 +1913,7 @@
               volleyChip: 6,
               knockback: 165,
               pins: false,
+              airThrown: !this.onGround,
               rotation: ang,
             });
           }
@@ -1893,6 +1927,7 @@
           this.vy = -445;
           this.onGround = false;
           this.flipAnim = 0.42;
+          this.flipDur = 0.42;
           this.flipDir = dirX;
           world.spawnSlash({
             owner: this.index,
@@ -1916,6 +1951,7 @@
           this.vx = dirX * 475;
           this.vy = Math.min(this.vy, -125);
           this.flipAnim = 0.24;
+          this.flipDur = 0.24;
           this.flipDir = dirX;
           world.spawnSlash({
             owner: this.index,
@@ -2038,7 +2074,7 @@
       if (landed) this.wallTouchDir = 0;
     }
 
-    _updateScarf(dt, world) {
+    _updateScarf(dt) {
       const id = this.config.id;
       const anchorOffsetY =
         id === "water" || id === "chi"

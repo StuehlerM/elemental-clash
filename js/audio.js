@@ -5,6 +5,8 @@
   class SoundEngine {
     constructor() {
       this.ctx = null;
+      this.masterGain = null;
+      this.compressor = null;
       this.muted = false;
       this.noiseBuffer = null;
       this.lastSoundAt = {};
@@ -16,6 +18,16 @@
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.setValueAtTime(this.muted ? 0 : 1, this.ctx.currentTime);
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.setValueAtTime(-10, this.ctx.currentTime);
+        this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+        this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+        this.compressor.attack.setValueAtTime(0.005, this.ctx.currentTime);
+        this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+        this.masterGain.connect(this.compressor);
+        this.compressor.connect(this.ctx.destination);
         this.noiseBuffer = this._createNoiseBuffer(this.ctx);
       }
       if (this.ctx.state === "suspended") {
@@ -25,7 +37,7 @@
     }
 
     _createNoiseBuffer(ctx) {
-      const len = ctx.sampleRate * 1.2;
+      const len = Math.floor(ctx.sampleRate * 1.2);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < len; i++) {
@@ -44,17 +56,20 @@
 
     setMuted(muted) {
       this.muted = !!muted;
+      if (this.ctx && this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.01);
+      }
     }
 
     toggleMute() {
-      this.muted = !this.muted;
+      this.setMuted(!this.muted);
       if (!this.muted) this.uiConfirm();
       return this.muted;
     }
 
     _tone(type, freqStart, freqEnd, duration, gainPeak, delay = 0) {
       const ctx = this.ensureContext();
-      if (!ctx) return;
+      if (!ctx || ctx.state === "suspended") return;
       const t = ctx.currentTime + delay;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -67,14 +82,14 @@
       gain.gain.linearRampToValueAtTime(gainPeak, t + Math.min(0.015, duration * 0.25));
       gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.masterGain || ctx.destination);
       osc.start(t);
       osc.stop(t + duration + 0.02);
     }
 
     _noise(filterType, freqStart, freqEnd, q, duration, gainPeak, delay = 0) {
       const ctx = this.ensureContext();
-      if (!ctx || !this.noiseBuffer) return;
+      if (!ctx || ctx.state === "suspended" || !this.noiseBuffer) return;
       const t = ctx.currentTime + delay;
       const src = ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
@@ -91,7 +106,7 @@
       gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.masterGain || ctx.destination);
       src.start(t);
       src.stop(t + duration + 0.03);
     }
@@ -160,7 +175,7 @@
 
     coinPickup() {
       if (!this._canPlay("coinPickup", 45)) return;
-      // Classic bright joyful Mario-style 2-note spirit coin chime!
+      // Classic bright 2-note spirit coin chime!
       this._tone("sine", 987.77, 987.77, 0.07, 0.085, 0);
       this._tone("sine", 1318.51, 1318.51, 0.19, 0.09, 0.065);
     }
@@ -194,7 +209,7 @@
 
     courseClear() {
       if (!this._canPlay("courseClear", 400)) return;
-      // Celebratory Mario-style flagpole victory fanfare!
+      // Celebratory flagpole victory fanfare!
       const notes = [523.25, 659.25, 783.99, 1046.5, 987.77, 1046.5, 1318.51];
       const times = [0, 0.09, 0.18, 0.27, 0.38, 0.48, 0.6];
       notes.forEach((n, i) => {

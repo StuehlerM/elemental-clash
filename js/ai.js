@@ -1,4 +1,4 @@
-/* Elemental Clash — Deterministic Tunable AI Opponent */
+/* Elemental Clash — Tunable AI Opponent */
 (function () {
   const EB = (window.ElementalClash = window.ElementalClash || {});
   const W = EB.WORLD;
@@ -46,7 +46,7 @@
       let pressUp = false;
       this.lightningTap = false;
       const inTrance = self.isSkyTrance && self.isSkyTrance();
-      if (inTrance) {
+      if (inTrance || !self.onGround) {
         this.meditateHold = 0;
       }
 
@@ -59,7 +59,7 @@
         }
       }
 
-      // Immediate safety reflex: jump out of lava puddles!
+      // Immediate safety reflex: jump out of lava puddles & over floor caltrops!
       for (const pd of world.puddles) {
         if (pd.type === "lava" && Math.abs(self.x - pd.x) < pd.w * 0.5 + 24 && Math.abs(self.y - pd.y) < 28) {
           if (this.jumpCooldown <= 0) {
@@ -67,6 +67,18 @@
             this.jumpCooldown = 0.45;
           }
           this.moveIntent = self.x < pd.x ? -1 : 1;
+        }
+      }
+      for (const sb of world.stuckBlades || []) {
+        if (!sb.isFloor || sb.owner === self.index || self.airScooterActive) continue;
+        const sdx = sb.x - self.x;
+        const approaching = (sdx > 0 && this.moveIntent > 0) || (sdx < 0 && this.moveIntent < 0) || Math.abs(sdx) < 28;
+        if (approaching && Math.abs(sdx) < 52 && Math.abs(self.y - sb.y) < 26) {
+          if (this.jumpCooldown <= 0 && self.onGround) {
+            pressUp = true;
+            this.jumpCooldown = 0.45;
+          }
+          break;
         }
       }
 
@@ -90,25 +102,34 @@
             threatDist = d;
           }
         }
+        const toSelfX = self.x - opponent.x;
+        const toSelfY = self.y - opponent.y;
+        const oppDist = Math.hypot(toSelfX, toSelfY);
         for (const w of world.whips) {
           if (w.owner === self.index) continue;
-          if (dist < w.length + 30 && dist < threatDist) {
+          const aimedAtSelf = Math.cos(w.angle) * toSelfX + Math.sin(w.angle) * toSelfY > -20;
+          if (aimedAtSelf && Math.abs(toSelfY) < 120 && oppDist < w.length + 30 && oppDist < threatDist) {
             threat = w;
-            threatDist = dist;
+            threatDist = oppDist;
           }
         }
         for (const s of world.slashes || []) {
           if (s.owner === self.index) continue;
-          if (dist < s.reach + 36 && dist < threatDist) {
+          const sx = self.x - (s.x != null ? s.x : opponent.x);
+          const sy = self.y - 28 - (s.y != null ? s.y : opponent.y - 28);
+          const sd = Math.hypot(sx, sy);
+          const aimedAtSelf = Math.cos(s.angle) * sx + Math.sin(s.angle) * sy > -24 || sd < 55;
+          if (aimedAtSelf && Math.abs(sy) < 100 && sd < s.reach + 36 && sd < threatDist) {
             threat = s;
-            threatDist = dist;
+            threatDist = sd;
           }
         }
         for (const l of world.lightnings || []) {
           if (l.owner === self.index) continue;
-          if (dist < l.length + 20 && dist < threatDist) {
+          const aimedAtSelf = Math.cos(l.angle) * toSelfX + Math.sin(l.angle) * toSelfY > -10;
+          if (aimedAtSelf && Math.abs(toSelfY) < 150 && oppDist < l.length + 20 && oppDist < threatDist) {
             threat = l;
-            threatDist = dist;
+            threatDist = oppDist;
           }
         }
         for (const pl of world.pillars) {
@@ -255,10 +276,11 @@
         }
       }
 
-      // Gentle speed throttling on easiest bot level by pulsing movement
+      // Gentle speed throttling by duty-cycling movement according to moveSpeedScale
       let moveLeft = this.moveIntent < 0;
       let moveRight = this.moveIntent > 0;
-      if (this.level.moveSpeedScale < 0.85 && Math.sin(world.time * 9) > 0.55) {
+      const moveScale = this.level.moveSpeedScale != null ? this.level.moveSpeedScale : 1.0;
+      if (moveScale < 0.99 && (world.time * 8) % 1 > moveScale) {
         moveLeft = false;
         moveRight = false;
       }
@@ -269,13 +291,18 @@
         (self.config.id !== "fire" && self.config.id !== "bluefire" && this.shieldTimer > 0) ||
         (this.meditateHold > 0 && self.onGround && !inTrance);
 
+      if (holdDown && this.holdingBend) {
+        this.holdingBend = false;
+        this.bendHoldTimer = 0;
+      }
+
       return {
         left: moveLeft && this.meditateHold <= 0,
         right: moveRight && this.meditateHold <= 0,
         up: pressUp || holdUpFly,
         down: holdDown,
         downTap: this.lightningTap,
-        bend: this.holdingBend && !holdDown,
+        bend: this.holdingBend,
       };
     }
   }

@@ -66,7 +66,7 @@
       // Moving cloud / stone sky-platforms
       movingPlatforms: [
         { x: 645, y: 410, w: 140, h: 20, ampX: 90, ampY: 0, speed: 1.5, phase: 0 },
-        { x: 2955, y: 590, w: 145, h: 20, ampX: 115, ampY: 0, speed: 1.65, phase: 1.2 },
+        { x: 3005, y: 590, w: 145, h: 20, ampX: 85, ampY: 0, speed: 1.65, phase: 1.2 },
       ],
       // Crumbling stepping stones (shake -> drop -> respawn!)
       crumbleBlocks: [
@@ -160,7 +160,7 @@
       ],
       movingPlatforms: [
         { x: 1970, y: 562, w: 135, h: 20, ampX: 110, ampY: 0, speed: 1.75, phase: 0.4 },
-        { x: 3320, y: 568, w: 135, h: 20, ampX: 0, ampY: 85, speed: 1.9, phase: 0 },
+        { x: 3320, y: 544, w: 135, h: 20, ampX: 0, ampY: 64, speed: 1.9, phase: 0 },
       ],
       crumbleBlocks: [
         { x: 2775, y: 576, w: 92, h: 22 },
@@ -259,7 +259,7 @@
         { x: 3495, y: 396, w: 165, h: 20 },
       ],
       movingPlatforms: [
-        { x: 740, y: 560, w: 135, h: 20, ampX: 120, ampY: 0, speed: 1.7, phase: 0 },
+        { x: 715, y: 560, w: 135, h: 20, ampX: 90, ampY: 0, speed: 1.7, phase: 0 },
         { x: 2050, y: 556, w: 130, h: 20, ampX: 115, ampY: 0, speed: 1.85, phase: 1.6 },
         { x: 3470, y: 525, w: 135, h: 20, ampX: 125, ampY: 0, speed: 1.9, phase: 0.8 },
       ],
@@ -290,8 +290,8 @@
       ],
       boulderSpawners: [],
       turrets: [
-        { x: 1790, y: 492, dir: -1, period: 2.7, speed: 365, phase: 0.8 },
-        { x: 3110, y: 488, dir: -1, period: 2.6, speed: 380, phase: 0.4 },
+        { x: 1820, y: 492, dir: 1, period: 2.7, speed: 365, phase: 0.8 },
+        { x: 3130, y: 488, dir: 1, period: 2.6, speed: 380, phase: 0.4 },
       ],
       iceWalls: [
         { x: 2155, y: 314, w: 34, h: 86 },
@@ -311,8 +311,8 @@
         },
       ],
       checkpoints: [
-        { x: 1735, y: 540 },
-        { x: 3060, y: 536 },
+        { x: 1690, y: 540 },
+        { x: 3010, y: 536 },
       ],
       coins: [
         ...coinArc(645, 360, 5, 220, 85),
@@ -463,8 +463,10 @@
       this.totalCoins = this.coins.length;
 
       // Sync embedded water basins as permanent water puddles for elemental chemistry (Freeze/Steam/ZAP!)
-      for (const wb of this.waterBasins) {
+      for (let idx = 0; idx < this.waterBasins.length; idx++) {
+        const wb = this.waterBasins[idx];
         this.puddles.push({
+          id: "wb_" + idx,
           x: wb.x + wb.w * 0.5,
           y: wb.y,
           w: wb.w,
@@ -545,13 +547,19 @@
         if (!sw.activated) tryTarget(sw.x, sw.y);
       }
       for (const iw of this.iceWalls) {
-        if (!iw.melted && (f.config.id === "fire" || f.config.id === "bluefire" || f.config.id === "earth")) {
+        if (!iw.melted && (f.config.id === "fire" || f.config.id === "bluefire")) {
           tryTarget(iw.x + iw.w * 0.5, iw.y + iw.h * 0.5);
         }
       }
       for (const fg of this.flameGeysers) {
-        if (fg.quenchedTimer <= 0 && (f.config.id === "water" || f.config.id === "boomerang")) {
-          tryTarget(fg.x, fg.y - 36);
+        if (fg.quenchedTimer <= 0) {
+          if (f.config.id === "water") {
+            tryTarget(fg.x, fg.y - 36);
+          } else if (f.config.id === "boomerang") {
+            if (Math.hypot(fg.x - fx, fg.y - 36 - fy) < 170) {
+              tryTarget(fg.x, fg.y - 36);
+            }
+          }
         }
       }
       for (const p of this.particles) {
@@ -560,7 +568,7 @@
       return best;
     }
 
-    onPlayerHazardHit(fighter, sourceX) {
+    onPlayerHazardHit(fighter, sourceX, fighters) {
       if (fighter.iFrames > 0 || fighter.inBubble || this.completed) return;
       this.falls++;
       this.hearts = Math.max(0, this.hearts - 1);
@@ -571,10 +579,13 @@
       this._spawnSparks(fighter.x, fighter.y - 28, "#ffd55c", 7);
 
       if (this.hearts <= 0) {
-        // Gentle kid-friendly checkpoint recovery!
+        // Gentle kid-friendly checkpoint recovery! Respawn ALL fighters together at checkpoint!
         this.hearts = this.maxHearts;
-        this._respawnAtCheckpoint(fighter);
-        this.addCallout(fighter.x, fighter.y - 78, "CHECKPOINT!", "#2c4c63", "#fff5d6");
+        const list = fighters || this._lastFighters || [fighter];
+        for (const ff of list) {
+          if (ff) this._respawnAtCheckpoint(ff, null);
+        }
+        this.addCallout(this.checkpointPos.x, this.checkpointPos.y - 84, "CHECKPOINT!", "#2c4c63", "#fff5d6");
       } else {
         const pushDir = sourceX != null && fighter.x < sourceX ? -1 : 1;
         fighter.vx = pushDir * 240;
@@ -591,7 +602,27 @@
       fighter.iFrames = 1.25;
       fighter.jumpsLeft = fighter.maxJumps;
       fighter.chi = T.CHI_MAX;
-      if (partner && !partner.inBubble && partner.y < W.HEIGHT - 20) {
+      fighter.stompDiving = false;
+      fighter.charging = false;
+      fighter.chargeTime = 0;
+      fighter.chargeNotified = false;
+      fighter.shielding = false;
+      fighter.meditating = false;
+      fighter.meditateTime = 0;
+      fighter.airScooterActive = false;
+      fighter.sprintRunTime = 0;
+      fighter.platformVelX = 0;
+      fighter.waterHealing = false;
+      fighter.waterHealTime = 0;
+      fighter.frozenTimer = 0;
+      fighter.rootedTimer = 0;
+      fighter.pinnedTimer = 0;
+      const partnerInLava = partner && this.lavaPits.some(
+        (lp) => partner.x > lp.x + 6 && partner.x < lp.x + lp.w - 6 && partner.y > lp.y - 16
+      );
+      const canBubbleToPartner =
+        partner && !partner.inBubble && partner.onGround && partner.y < W.HEIGHT - 40 && !partnerInLava;
+      if (canBubbleToPartner) {
         // Mario-style friendly Co-op Bubble floating straight to partner!
         fighter.inBubble = true;
         fighter.bubbleTimer = 1.35;
@@ -640,11 +671,7 @@
       let landed = false;
 
       // 1. Solid blocks (ground islands + unmelted ice walls + Juno wall-kick sides!)
-      const solidList = [...this.solids];
-      for (const iw of this.iceWalls) {
-        if (!iw.melted) solidList.push(iw);
-      }
-      for (const b of solidList) {
+      const resolveSolidBlock = (b) => {
         if (f.x + f.radius + 5 > b.x && f.x - f.radius - 5 < b.x + b.w && f.y > b.y + 12 && f.y - f.height < b.y + b.h) {
           if (f.x < b.x + b.w * 0.5) f.wallTouchDir = 1;
           else f.wallTouchDir = -1;
@@ -669,6 +696,10 @@
             if (f.vx < 0) f.vx = 0;
           }
         }
+      };
+      for (const b of this.solids) resolveSolidBlock(b);
+      for (const iw of this.iceWalls) {
+        if (!iw.melted) resolveSolidBlock(iw);
       }
 
       // 2. One-way ledges + active drawbridges + solid crumbling blocks
@@ -762,9 +793,21 @@
 
     // Override projectile world collision so projectiles collide against scrolling course solids/walls!
     _resolveWorldCollision(p, prevY) {
+      if (p.dead) return;
       if (p.x - p.radius < W.WALL_LEFT) {
         p.x = W.WALL_LEFT + p.radius;
         if (p.type === "boomerang") {
+          if (!p.returning && (p.ricochetsLeft || 0) > 0) {
+            p.ricochetsLeft--;
+            p.vx = Math.abs(p.vx) * 1.06;
+            p.vy = (p.vy || -120) * 0.85 - 55;
+            p.returnTime = p.age + 0.36;
+            p.hitMap = {};
+            if (EB.audio.bladeClink) EB.audio.bladeClink();
+            this._spawnSparks(W.WALL_LEFT + 6, p.y, C.steel, 6);
+            this.addCallout(W.WALL_LEFT + 44, p.y - 22, "TRICK SHOT!", "#143d6b", "#d8eeff");
+            return;
+          }
           p.vx = Math.abs(p.vx) * 0.7;
           p.returning = true;
           p.hitMap = {};
@@ -776,6 +819,17 @@
       if (p.x + p.radius > this.worldRight) {
         p.x = this.worldRight - p.radius;
         if (p.type === "boomerang") {
+          if (!p.returning && (p.ricochetsLeft || 0) > 0) {
+            p.ricochetsLeft--;
+            p.vx = -Math.abs(p.vx) * 1.06;
+            p.vy = (p.vy || -120) * 0.85 - 55;
+            p.returnTime = p.age + 0.36;
+            p.hitMap = {};
+            if (EB.audio.bladeClink) EB.audio.bladeClink();
+            this._spawnSparks(this.worldRight - 6, p.y, C.steel, 6);
+            this.addCallout(this.worldRight - 44, p.y - 22, "TRICK SHOT!", "#143d6b", "#d8eeff");
+            return;
+          }
           p.vx = -Math.abs(p.vx) * 0.7;
           p.returning = true;
           p.hitMap = {};
@@ -787,6 +841,41 @@
       if (p.y > W.HEIGHT + 80 || p.y < W.CEIL_Y - 40) {
         p.dead = true;
         return;
+      }
+
+      // Unmelted Ice Walls collision (fire/lava melt them; other projectiles bounce/stick/stop)
+      for (const iw of this.iceWalls) {
+        if (iw.melted) continue;
+        if (p.x + p.radius > iw.x && p.x - p.radius < iw.x + iw.w && p.y + p.radius > iw.y && p.y - p.radius < iw.y + iw.h) {
+          if (p.type === "fire" || p.type === "lava") {
+            p.dead = true;
+            iw.heat += p.charged ? 1.0 : 0.6;
+            this._spawnSteamBurst(iw.x + iw.w * 0.5, iw.y + iw.h * 0.5, 2);
+            if (iw.heat >= 1.0) this._meltIceWall(iw);
+          } else if (p.type === "boomerang") {
+            if (!p.returning && (p.ricochetsLeft || 0) > 0) {
+              p.ricochetsLeft--;
+              p.vx = -p.vx * 1.04;
+              p.vy = -125;
+              p.returnTime = p.age + 0.36;
+              p.hitMap = {};
+              if (EB.audio.bladeClink) EB.audio.bladeClink();
+              this.addCallout(p.x, p.y - 22, "TRICK SHOT!", "#143d6b", "#d8eeff");
+            } else {
+              p.vx = -p.vx * 0.7;
+              p.returning = true;
+              p.hitMap = {};
+            }
+          } else if (p.type === "dagger") {
+            this.spawnStuckBlade(p.x, p.y, p.rotation, null, p.pins, p.owner, false);
+            p.dead = true;
+          } else if (p.type === "stone") {
+            p.vx = -p.vx * 0.55;
+          } else {
+            p.dead = true;
+          }
+          return;
+        }
       }
 
       // Solid blocks collision
@@ -804,6 +893,15 @@
             } else if (p.type === "water") {
               p.dead = true;
               this.spawnPuddle(p.x, s.y, 40, "water", p.owner);
+            } else if (p.type === "lava") {
+              this.spawnPuddle(p.x, s.y, 54, "lava", p.owner);
+              this._spawnSparks(p.x, s.y - 4, C.lavaCore, 4);
+              p.dead = true;
+            } else if (p.type === "boomerang") {
+              p.vy = -Math.max(120, Math.abs(p.vy) * 0.6);
+              p.returning = true;
+              p.hitMap = {};
+              EB.audio.rockBounce(0.4);
             } else if (p.type === "dagger") {
               this.spawnStuckBlade(p.x, s.y - 2, p.rotation, null, p.pins, p.owner, true);
               p.dead = true;
@@ -859,6 +957,18 @@
           }
         }
       }
+    }
+
+    _slashHitsPoint(s, px, py, extraR) {
+      const dx = px - s.x;
+      const dy = py - s.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > s.reach + extraR) return false;
+      if (dist < 28) return true;
+      let diff = Math.atan2(dy, dx) - s.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      return Math.abs(diff) <= s.arcHalf;
     }
 
     _stepPlatformerEntities(dt, fighters) {
@@ -935,7 +1045,7 @@
         }
         if (!hit) {
           for (const s of this.slashes) {
-            if (Math.hypot(s.x - sw.x, s.y - sw.y) < s.reach + 24) { hit = true; break; }
+            if (this._slashHitsPoint(s, sw.x, sw.y, 24)) { hit = true; break; }
           }
         }
         if (hit) {
@@ -1020,7 +1130,7 @@
         }
         if (!quenched) {
           for (const s of this.slashes) {
-            if (s.cutsFire && Math.hypot(s.x - fg.x, s.y - (fg.y - 32)) < s.reach + 20) {
+            if (s.cutsFire && this._slashHitsPoint(s, fg.x, fg.y - 32, 20)) {
               quenched = true;
               break;
             }
@@ -1039,7 +1149,7 @@
           for (const f of fighters) {
             if (f.inBubble || f.shielding) continue;
             if (Math.abs(f.x - fg.x) < 28 && f.y > fg.y - 102 && f.y - f.height < fg.y) {
-              this.onPlayerHazardHit(f, fg.x);
+              this.onPlayerHazardHit(f, fg.x, fighters);
             }
           }
         }
@@ -1047,49 +1157,53 @@
 
       // 6. Rolling Boulder Spawners (owner: -2 hazard -> blockable by Stone Wall, deflectable by Wind/Fans!)
       for (const bs of this.boulderSpawners) {
-        bs.timer += dt;
         const nearPlayer = fighters.some((f) => Math.abs(f.x - bs.x) < 760);
-        if (bs.timer >= bs.period && nearPlayer) {
-          bs.timer = 0;
-          this.spawnParticle({
-            type: "stone",
-            owner: -2,
-            x: bs.x,
-            y: bs.y,
-            vx: bs.dir * bs.speed,
-            vy: -40,
-            radius: 19,
-            mass: 3.0,
-            damage: 12,
-            knockback: 280,
-            maxAge: 3.8,
-          });
-          this._spawnSparks(bs.x, bs.y, C.earthLight, 4);
+        if (nearPlayer) {
+          bs.timer += dt;
+          if (bs.timer >= bs.period) {
+            bs.timer = 0;
+            this.spawnParticle({
+              type: "stone",
+              owner: -2,
+              x: bs.x,
+              y: bs.y,
+              vx: bs.dir * bs.speed,
+              vy: -40,
+              radius: 19,
+              mass: 3.0,
+              damage: 12,
+              knockback: 280,
+              maxAge: 3.8,
+            });
+            this._spawnSparks(bs.x, bs.y, C.earthLight, 4);
+          }
         }
       }
 
       // 7. Flame Turrets (owner: -2 -> dodge, shield, parry with Satsuki/Zephyr, or quench with Water!)
       for (const tr of this.turrets) {
         if (tr.recoil > 0) tr.recoil = Math.max(0, tr.recoil - dt);
-        tr.timer += dt;
         const nearPlayer = fighters.some((f) => Math.abs(f.x - tr.x) < 680);
-        if (tr.timer >= tr.period && nearPlayer) {
-          tr.timer = 0;
-          tr.recoil = 0.22;
-          this.spawnParticle({
-            type: "fire",
-            owner: -2,
-            x: tr.x + tr.dir * 22,
-            y: tr.y,
-            vx: tr.dir * tr.speed,
-            vy: 0,
-            radius: 13,
-            damage: 10,
-            knockback: 240,
-            gravityScale: 0,
-            maxAge: 2.3,
-          });
-          EB.audio.castFire(false);
+        if (nearPlayer) {
+          tr.timer += dt;
+          if (tr.timer >= tr.period) {
+            tr.timer = 0;
+            tr.recoil = 0.22;
+            this.spawnParticle({
+              type: "fire",
+              owner: -2,
+              x: tr.x + tr.dir * 22,
+              y: tr.y,
+              vx: tr.dir * tr.speed,
+              vy: 0,
+              radius: 13,
+              damage: 10,
+              knockback: 240,
+              gravityScale: 0,
+              maxAge: 2.3,
+            });
+            EB.audio.castFire(false);
+          }
         }
       }
 
@@ -1101,6 +1215,7 @@
           if (Math.abs(f.x - sp.x) < 34 && Math.abs(f.y - sp.y) < 26 && f.vy >= -40) {
             f.vy = -(sp.power || 900);
             f.onGround = false;
+            f.stompDiving = false;
             f.jumpsLeft = f.maxJumps;
             f.waterJetFuel = Math.min(T.WATER_JET_MAX_FUEL, f.waterJetFuel + 0.7);
             f.scaleX = 0.78;
@@ -1158,7 +1273,9 @@
           if (!f.inBubble && Math.abs(f.x - cp.x) < 42 && Math.abs(f.y - cp.y) < 75) {
             cp.lit = true;
             cp.litAnim = 0.6;
-            this.checkpointPos = { x: cp.x, y: cp.y };
+            if (cp.x > this.checkpointPos.x) {
+              this.checkpointPos = { x: cp.x, y: cp.y };
+            }
             if (this.hearts < this.maxHearts) this.hearts++;
             if (EB.audio.checkpointHit) EB.audio.checkpointHit();
             this.addRing(cp.x, cp.y - 46, 62, "#ffd55c", 4, 0.38);
@@ -1176,12 +1293,19 @@
         // Active Co-op Bubble drifts gently straight to partner!
         if (f.inBubble) {
           f.bubbleTimer -= dt;
-          const tx = partner ? partner.x : this.checkpointPos.x;
-          const ty = partner ? partner.y - 36 : this.checkpointPos.y - 36;
+          const partnerInLava = partner && this.lavaPits.some(
+            (lp) => partner.x > lp.x + 6 && partner.x < lp.x + lp.w - 6 && partner.y > lp.y - 16
+          );
+          const partnerSafe = partner && !partner.inBubble && partner.y < W.HEIGHT - 40 && !partnerInLava;
+          const tx = partnerSafe ? partner.x : this.checkpointPos.x + (f.index === 1 ? 46 : 0);
+          const ty = partnerSafe ? partner.y - 36 : this.checkpointPos.y - 36;
           f.x += (tx - f.x) * Math.min(1, dt * 5.2);
           f.y += (ty - f.y) * Math.min(1, dt * 5.2);
           if (f.bubbleTimer <= 0 || Math.hypot(tx - f.x, ty - f.y) < 38) {
+            f.x = tx;
+            f.y = ty;
             f.inBubble = false;
+            f.vx = 0;
             f.vy = -140;
             f.iFrames = 1.0;
             this.addRing(f.x, f.y - 24, 42, C.waterLight, 3, 0.26);
@@ -1189,10 +1313,13 @@
           continue;
         }
 
-        // Shallow Water Refill Basin check (instant Water Jet refill!)
+        // Shallow Water Refill Basin check (skip if basin is currently frozen solid!)
         for (const wb of this.waterBasins) {
           if (f.x > wb.x && f.x < wb.x + wb.w && Math.abs(f.y - wb.y) < 22) {
-            f.inWater = true;
+            const frozen = this.puddles.some(
+              (pd) => pd.permanent && pd.type === "ice" && Math.abs(f.x - pd.x) < pd.w * 0.5 && Math.abs(f.y - pd.y) < 22
+            );
+            if (!frozen) f.inWater = true;
           }
         }
 
@@ -1209,7 +1336,7 @@
           fellInHazard = true;
         }
 
-        if (fellInHazard) {
+        if (fellInHazard && !this.completed) {
           this.falls++;
           this.hearts = Math.max(0, this.hearts - 1);
           if (EB.audio.hazardHit) EB.audio.hazardHit();
@@ -1217,7 +1344,9 @@
           if (this.hearts <= 0) {
             this.hearts = this.maxHearts;
             this.addCallout(this.checkpointPos.x, this.checkpointPos.y - 84, "CHECKPOINT!", "#2c4c63", "#fff5d6");
-            this._respawnAtCheckpoint(f, null);
+            for (const ff of fighters) {
+              if (ff) this._respawnAtCheckpoint(ff, null);
+            }
           } else {
             this._respawnAtCheckpoint(f, partner);
           }
@@ -1242,7 +1371,7 @@
         const lead = active[0].x >= active[1].x ? active[0] : active[1];
         const trail = active[0].x >= active[1].x ? active[1] : active[0];
         // If trailing player falls way behind in 2P Co-op, gently bubble them forward!
-        if (lead.x - trail.x > 820) {
+        if (lead.x - trail.x > 710) {
           this._respawnAtCheckpoint(trail, lead);
           focusX = lead.x;
         } else {
@@ -1278,10 +1407,13 @@
     }
 
     step(dt, fighters) {
+      this._lastFighters = fighters;
       // Run full elemental physics, whips, lightning, slashes, boomerangs & Stone Walls!
       super.step(dt, fighters);
       // Run Mario-style course obstacles, moving platforms, coins, switches, checkpoints & camera!
       this._stepPlatformerEntities(dt, fighters);
+      // Clean up any particles marked dead by platformer switches, ice walls, or geysers
+      this.particles = this.particles.filter((p) => !p.dead);
     }
   }
 
